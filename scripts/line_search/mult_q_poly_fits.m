@@ -78,6 +78,16 @@ function fits = mult_q_poly_fits(alpha, F, S, opts)
         cleaner = onCleanup(@() warning(ws));
     end
 
+    c = opts.pole;                       % pol i samma enhet som alpha (här t)
+    if ~isempty(c)
+        if any(alpha >= c)
+            error('mult_q_poly_fits:poleInside', 'alpha must be < pole.');
+        end
+        xFit = -log(1 - alpha/c);        % ny variabel
+        SFit = S .* (c - alpha);         % dF/dxFit
+    else
+        xFit = alpha;  SFit = S;
+    end
     for q = 1:qMax
 
         if opts.verbose
@@ -85,7 +95,9 @@ function fits = mult_q_poly_fits(alpha, F, S, opts)
         end
 
         try
-            fit = poly_fit_ml(alpha, F, S, q);
+            fit = poly_fit_ml(xFit, F, SFit, q);
+            fit.pole = c;                        % spara så att utvärderingen vet
+        %  fit = poly_fit_ml(sv, F, Sv, q);
         catch err
             if strcmp(err.identifier, 'poly_fit_ml:rankDeficient')
                 if opts.verbose
@@ -190,7 +202,7 @@ function opts = default_opts(opts)
 % Fyller i standardvärden. Okända fält ger fel.
 
     def = struct('plot', false, 'verbose', false, ...
-                 'qMin', 2, 'qCap', 10, 'minSep', 1e-3);
+                 'qMin', 2, 'qCap', 10, 'minSep', 1e-3, 'pole', []);
 
     unknown = setdiff(fieldnames(opts), fieldnames(def));
     if ~isempty(unknown)

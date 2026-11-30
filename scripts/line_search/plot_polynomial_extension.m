@@ -30,8 +30,13 @@ function plot_polynomial_extension(evals, extendedEvals, ...
     F0 = evals.F(1);
 
     % Rita över intervallet från noll till största utvärderade alpha.
-    alphaMaxPlot = max([1.3; extendedEvals.A(:)]);
-    alphaPlot = linspace(0, alphaMaxPlot, 500)';
+    alphaMaxPlot = min(max(extendedEvals.A(:)), 0.9999/0.99);   % aldrig över polen
+   %alphaPlot = linspace(0, alphaMaxPlot, 500)';
+    cAlpha = 1/0.99;                                   % samma pol som anpassningen
+    aEnd   = max(extendedEvals.A(:));
+    sEnd   = -log(1 - aEnd/cAlpha);
+    sGrid  = linspace(0, sEnd, 800)';
+    alphaPlot = cAlpha*(1 - exp(-sGrid));              % tätt nära polen
 
     tOriginal = alphaPlot / originalScale;
     tExtended = alphaPlot / extendedScale;

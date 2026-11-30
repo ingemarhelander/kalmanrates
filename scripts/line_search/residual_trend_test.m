@@ -31,6 +31,12 @@ function [rho, pValue] = residual_trend_test(alpha, r)
     end
 
     % Two-sided Pearson correlation test
+    rho = real(rho);
+    rho = max(min(rho, 1), -1);              % klipp till [-1, 1]
+    if ~isfinite(rho) || abs(rho) >= 1
+        pValue = 0;                          % perfekt korrelation
+        return
+    end
     t = rho * sqrt((n-2)/(1-rho^2));
     pValue = betainc((n-2)/(n-2+t^2), (n-2)/2, 0.5);
 

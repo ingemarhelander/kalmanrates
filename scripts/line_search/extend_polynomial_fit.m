@@ -90,16 +90,11 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
             break
         end
 
-        if derivative < -opts.negSlope
-            % Kraftigt negativ derivata: korta steget
-            deltaAlpha = opts.stepScale / abs(derivative);
-        else
-            % Annars alltid fullt steg
-            deltaAlpha = opts.maxStep;
-        end
-        deltaAlpha = min(max(deltaAlpha, opts.minStep), opts.maxStep);
-
-        alphaTarget = min(alphaCurrent + deltaAlpha, opts.alphaLimit);
+        % Steg jämnt i s = -log(1 - alpha/c), så att punkterna blir tätare mot polen
+        cAlpha = opts.pole;                               % pol i alpha-enheter
+        sCur   = -log(1 - alphaCurrent/cAlpha);
+        sNext  = sCur + opts.dS;                          % t.ex. dS = 0.5
+        alphaTarget = min(cAlpha*(1 - exp(-sNext)), opts.alphaLimit);
 
         if alphaTarget <= alphaCurrent + opts.duplicateTol
             stopReason = 'Ingen ytterligare steglängd återstår före alphaLimit.';
@@ -217,7 +212,7 @@ function [fit, evals] = refit_polynomial(evals, alphaMax, d)
     F = evals.F(:);
     S = alphaMax * (evals.G' * d);
 
-    fits = mult_q_poly_fits(t, F, S);
+    fits = mult_q_poly_fits(t, F, S, struct('pole', (1/0.99)/alphaMax));
     [q, fit, info] = select_poly_degree(fits, 'score');
 
     if isempty(q)
@@ -247,9 +242,11 @@ function opts = default_extension_opts(opts)
         'negSlope', 0.4, ...
         'stepScale', 0.02, ...
         'slopeFloor', 1e-8, ...
-        'minStep', 1e-6, ...
+        'minStep', 1e-9, ...
         'maxStep', 0.05, ...
         'maxEvals', 50, ...
+        'pole', 1/0.99, ...
+        'dS', 0.5, ...
         'duplicateTol', 1e-10);
 
     unknown = setdiff(fieldnames(opts), fieldnames(def));

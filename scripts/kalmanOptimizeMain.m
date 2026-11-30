@@ -43,10 +43,13 @@ while true
     % Experimentell polynomutvidgning
     extensionOpts.startAlpha = 0.95;
     extensionOpts.derivativeThreshold = 1e6;
+    extensionOpts.pole = 1/0.99;
     extensionOpts.stepScale = 0.02;
-    extensionOpts.minStep = 1e-6;
+    extensionOpts.minStep = 1e-9;
     extensionOpts.maxStep = 0.05;
+    extensionOpts.dS = 0.5;
     extensionOpts.maxEvals = 50;
+    extensionOpts.alphaLimit = extensionOpts.pole*(1 - 1e-7);
 
     if isfield(evals, 'fit') && ~isempty(evals.fit)
 
