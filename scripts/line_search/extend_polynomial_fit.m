@@ -212,8 +212,7 @@ function [fit, evals] = refit_polynomial(evals, alphaMax, d)
     F = evals.F(:);
     S = alphaMax * (evals.G' * d);
 
-    fits = mult_q_poly_fits(t, F, S, struct('pole', (1/0.99)/alphaMax));
-    [q, fit, info] = select_poly_degree(fits, 'score');
+    [q, fit, info] = select_poly_degree(t, F, S, struct('pole', (1/0.99)/alphaMax));
 
     if isempty(q)
         % Reservväg: använd föregående fit om inget val gick att göra
@@ -246,6 +245,7 @@ function opts = default_extension_opts(opts)
         'maxStep', 0.05, ...
         'maxEvals', 50, ...
         'pole', 1/0.99, ...
+        'verbose', false, ...
         'dS', 0.5, ...
         'duplicateTol', 1e-10);
 

@@ -49,7 +49,7 @@ while true
     extensionOpts.maxStep = 0.05;
     extensionOpts.dS = 0.5;
     extensionOpts.maxEvals = 50;
-    extensionOpts.alphaLimit = extensionOpts.pole*(1 - 1e-7);
+    extensionOpts.alphaLimit = extensionOpts.pole - 1e-5;
 
     if isfield(evals, 'fit') && ~isempty(evals.fit)
 
