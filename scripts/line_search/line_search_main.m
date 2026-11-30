@@ -1,4 +1,4 @@
-function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, varInd, opts)
+function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, varInd, opts, extOpts)
 % line_search_main - Linjesökning med ML-polynom längs d.
 %
 % Samma in- och utdata som line_search.m (plus opts), så att
@@ -68,6 +68,11 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     if nargin < 8 || isempty(opts)
         opts = struct();
     end
+
+    if nargin < 9
+        extOpts = [];            % tom: ingen extension
+    end
+
     opts = default_opts(opts);
 
     evals.X = x;  evals.F = f;  evals.G = g;

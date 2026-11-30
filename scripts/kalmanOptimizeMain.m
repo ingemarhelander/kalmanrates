@@ -39,17 +39,7 @@ while true
     [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d, K, mu, varInd);
 
     % Experimentell polynomutvidgning.
-    % Resultatet används inte för att ändra optimeringens steg.
-    % Experimentell polynomutvidgning
-    extensionOpts.startAlpha = 0.95;
-    extensionOpts.derivativeThreshold = 1e6;
-    extensionOpts.pole = 1/0.99;
-    extensionOpts.stepScale = 0.02;
-    extensionOpts.minStep = 1e-9;
-    extensionOpts.maxStep = 0.05;
-    extensionOpts.dS = 0.5;
-    extensionOpts.maxEvals = 50;
-    extensionOpts.alphaLimit = extensionOpts.pole - 1e-5;
+    extensionOpts = select_extension_opts(config);
 
     if isfield(evals, 'fit') && ~isempty(evals.fit)
 
@@ -446,4 +436,29 @@ function history = update_history(history, x, f, g)
     history.normOftravelledDistances(end+1, 1) = norm(history.xInit - x);
     history.xs(:, end+1) = x;
     history.grads(:, end+1) = g;
+end
+
+function extensionOpts = select_extension_opts(config)
+% Keys beginning with ext_ are passed, without the prefix, to
+% extend_polynomial_fit. The pole is not a setting: it follows from the
+% 0.99 scaling in find_search_direction and denoise.
+
+    extensionOpts = struct();
+    keys = fieldnames(config);
+    for i = 1:numel(keys)
+        if startsWith(keys{i}, 'ext_')
+            extensionOpts.(keys{i}(5:end)) = config.(keys{i});
+        end
+    end
+
+    extensionOpts.pole = 1/0.99;
+    margin = 1e-5;
+    if isfield(extensionOpts, 'limitMargin')
+        margin = extensionOpts.limitMargin;
+        extensionOpts = rmfield(extensionOpts, 'limitMargin');
+    end
+    extensionOpts.alphaLimit = extensionOpts.pole - margin;
+    if isfield(extensionOpts, 'verbose')
+        extensionOpts.verbose = extensionOpts.verbose ~= 0;
+    end
 end
