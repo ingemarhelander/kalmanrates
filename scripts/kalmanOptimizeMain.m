@@ -144,8 +144,9 @@ function lineSearchFcn = select_line_search(config)
 
     switch lower(method)
         case 'polynomial'
+            extOpts = select_extension_opts(config);   % [] om ext_enable 0
             lineSearchFcn = @(x, f, g, d, K, mu, varInd) ...
-                line_search_main(x, f, g, d, K, mu, varInd, lsOpts);
+                line_search_main(x, f, g, d, K, mu, varInd, lsOpts, extOpts);
         case 'backtracking'
             if ~isempty(fieldnames(lsOpts))
                 warning('ls_ options are ignored by the backtracking line search.');
@@ -443,10 +444,15 @@ function extensionOpts = select_extension_opts(config)
 % extend_polynomial_fit. The pole is not a setting: it follows from the
 % 0.99 scaling in find_search_direction and denoise.
 
+    if isfield(config, 'ext_enable') && config.ext_enable == 0
+        extensionOpts = [];
+        return
+    end
+
     extensionOpts = struct();
     keys = fieldnames(config);
     for i = 1:numel(keys)
-        if startsWith(keys{i}, 'ext_')
+        if startsWith(keys{i}, 'ext_') && ~strcmp(keys{i}, 'ext_enable')
             extensionOpts.(keys{i}(5:end)) = config.(keys{i});
         end
     end

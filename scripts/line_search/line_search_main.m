@@ -184,25 +184,32 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     end
     evals.A = alphas;
 
-    % Returnera den giltiga punkt som har störst uppmätt F. Startpunkten är
-    % med, så utan förbättring returneras den.
+    % Ta bort ogiltiga punkter (NaN/Inf) ur evals. Loopen behövde dem för
+    % att krympa alphaMax, men extension och denoise klarar inte NaN.
     ok = find(valid_points(evals));
-    [~, i] = max(evals.F(ok));
-    j = ok(i);
-    alpha = alphas(j);
-    xNew = evals.X(:, j);
-    fNew = evals.F(j);
-    gNew = evals.G(:, j);
     nInvalid = numel(alphas) - numel(ok);
-
-    % Ta bort ogiltiga punkter (NaN/Inf) ur evals innan den lämnas
-    % ut. Loopen behövde dem för att krympa alphaMax, men denoise använder
-    % evals och klarar inte NaN.
     evals.X = evals.X(:, ok);  evals.F = evals.F(ok);  evals.G = evals.G(:, ok);
     evals.A = evals.A(ok);  evals.Q = evals.Q(ok);  evals.AHat = evals.AHat(ok);
 
+    % Extension: mät fler punkter mot polen och anpassa om. Resultatet
+    % (evals.fit{end} är den utökade anpassningen) ingår i det som returneras.
+    % evals.base sparar linjesökningen utan extension, för plottning.
+    if ~isempty(extOpts) && ~isempty(evals.fit)
+        base = evals;
+        [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
+        evals.base = base;
+    end
+
+    % Returnera punkten med störst uppmätt F bland alla (nu giltiga) punkter.
+    % Startpunkten är med, så utan förbättring returneras den.
+    [~, j] = max(evals.F);
+    alpha = evals.A(j);
+    xNew = evals.X(:, j);
+    fNew = evals.F(j);
+    gNew = evals.G(:, j);
+
     % Sammanfattning: varför sökningen stoppade och vilken punkt som valdes
-    n = numel(alphas) - 1;
+    n = numel(evals.A) - 1 + nInvalid;
     if n == 1
         word = 'utvärdering';
     else
