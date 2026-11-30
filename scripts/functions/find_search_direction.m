@@ -2,6 +2,13 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
 % find_search-direction Computes an orthonormalised search direction 
 % using a modified conjugate gradient / Gram-Schmidt approach.
 
+    % Positive rescaling preserves the normalized direction, relative span
+    % checks and pruning order. Do it before projections to avoid overflow.
+    gradientScale = max(abs(g));
+    if gradientScale > 0
+        g = g / gradientScale;
+    end
+
     %Initial direction
     d = g;
     messages = {};

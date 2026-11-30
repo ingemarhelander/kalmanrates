@@ -72,13 +72,24 @@ crossResults = kalmanOptimizeSweep(struct('noisy_size', [1 3 10], 'mu', [1e-3 1e
 ```
 
 Funktionen visar en jämförelsetabell med objective, gradientnorm, out-of-sample-log-likelihood
-och in-sample-log-likelihood. Slutligt objective och gradientnorm hämtas från optimeringshistoriken.
+och in-sample-log-likelihood. Objective och gradientnorm avser den bästa sparade
+punkten, som kan skilja sig från historikens sista punkt.
 Log-likelihood-värdena hämtas från utvärderingen: in-sample avser in-sample-perioden och båda
 log-likelihood-värdena är utan `mu`-straffet. De visas när en out-of-sample-period är konfigurerad.
 `plots.m` visar konvergenskurvorna för bästa startpunkten per inställning samt jämförelse av
 objective och out-of-sample-log-likelihood per dag.
 Tabellen och konvergenskurvorna sparas i `data/kalmanOptimizeSweep_<parametrar>_<läge>_<timestamp>.mat`.
 Det vanliga `data/kalmanOptimizeResult.mat` innehåller resultatet från sista körningen.
+
+`start_point resume` fortsätter från historikens sista iteration och bevarar tidigare
+observationer. Bästa punkt väljs separat; dess värde och gradient återutvärderas vid behov.
+Resume kräver samma modellfilinnehåll, målfunktionskod/MEX, `mu`, in-sample-period
+och parameterindex. Nya progress- och resultatfiler sparar kontrollinformation;
+ändrad data eller målfunktion kräver en ny optimering. Modellfiler och kod jämförs
+med SHA-256, så även omsparning eller omkompilering kan kräva en ny körning.
+Iterationsbudget och sökmetod får ändras. Äldre filer utan kontrollinformation
+avvisas som standard. Efter egen kontroll av att samma problem används kan
+`resume_allow_unverified 1` tillåta dem med en uttrycklig varning.
 
 ## Denoising-demo
 

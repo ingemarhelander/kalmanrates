@@ -112,15 +112,47 @@ classdef testLineSearchMain < matlab.unittest.TestCase
         end
 
         function stopsAtAlphaOneWhenAlwaysIncreasing(testCase)
-            % f ökar hela vägen: polynomet har inget maximum före 1, så
-            % förslaget efter de fyra förvalda punkterna blir 1 igen och
-            % sökningen stoppar direkt.
+            % Exact increasing objective: the measured maximum is at 1.
+            % A polynomial in log coordinates can have intermediate extrema,
+            % so the number of fits/evaluations is not prescribed.
+            K = @(x) deal(2 + 3*x(1), [3; 0]);
+            [f0, g0] = K([0; 0]);
+            [alpha, ~, fNew, ~, evals] = runQuiet([0; 0], f0, g0, [1; 0], K);
+            testCase.verifyEqual(alpha, 1);
+            testCase.verifyEqual(fNew, 5);
+            testCase.verifyEqual(fNew, max(evals.F(2:end)));
+        end
+
+        function exactLinearObjectiveReturnsMeasuredEndpoint(testCase)
+            % A polynomial in s=-log(1-t/c) need not be monotone even when
+            % f(t)=t is. Do not prescribe the number of intermediate fits.
+            K = @(x) deal(x(1), [1; 0]);
+            [alpha, xNew, fNew, gNew, evals] = runQuiet( ...
+                [0; 0], 0, [1; 0], [1; 0], K);
+            testCase.verifyEqual(alpha, 1);
+            testCase.verifyEqual(xNew, [1; 0]);
+            testCase.verifyEqual(fNew, 1);
+            testCase.verifyEqual(gNew, [1; 0]);
+            testCase.verifyEqual(fNew, max(evals.F(2:end)));
+        end
+
+        function noisyLinearObjectiveSelectsMeasuredMaximum(testCase)
+            % Preserve the old noisy example, checking the measured maximum
+            % rather than assuming noisy data/model fits remain monotone.
             rng(1);
             K = @(x) deal(x(1) + 1e-3*randn, [1; 0] + 1e-3*randn(2, 1));
             [f0, g0] = K([0; 0]);
-            [alpha, ~, ~, ~, evals] = runQuiet([0; 0], f0, g0, [1; 0], K);
-            testCase.verifyEqual(alpha, 1);
-            testCase.verifyEqual(numel(evals.A), 5);
+            [alpha, xNew, fNew, gNew, evals] = runQuiet( ...
+                [0; 0], f0, g0, [1; 0], K);
+            [expectedF, j] = max(evals.F(2:end));
+            j = j+1;
+            testCase.verifyGreaterThan(alpha, 0);
+            testCase.verifyLessThanOrEqual(alpha, 1);
+            testCase.verifyEqual(fNew, expectedF);
+            testCase.verifyGreaterThanOrEqual(fNew, evals.F(2));
+            testCase.verifyEqual(alpha, evals.A(j));
+            testCase.verifyEqual(xNew, evals.X(:, j));
+            testCase.verifyEqual(gNew, evals.G(:, j));
         end
 
         function initialPointsBeforeFirstFit(testCase)

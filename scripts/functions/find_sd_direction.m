@@ -6,8 +6,13 @@ function d = find_sd_direction(x, g, xLbd, normalizeDirection)
     end
 
     d = g;
-    if normalizeDirection && norm(d) > 0
-        d = d / norm(d);
+    if normalizeDirection
+        % Scale first: finite components can still have norm(d) == Inf.
+        directionScale = max(abs(d));
+        if directionScale > 0
+            d = d / directionScale;
+            d = d / norm(d);
+        end
     end
 
     if g' * d < 0
