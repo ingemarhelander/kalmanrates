@@ -74,6 +74,7 @@ for k = 2:numStarts
         [fk, gk] = kalmanObj(startPoints(:, k), K, mu, varInd);
         if (isfinite(fk) && all(isfinite(gk))) || attempt == 20
             break;  % after 20 halvings the point is ~x; run_single_start skips it if still invalid
+
         end
         s = s / 2;
     end
@@ -157,6 +158,8 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     iter = 1;
     stalls = 0;
 
+    extensionOpts = select_extension_opts(config);
+
     while true
         history = update_history(history, x, f, g);
         save_progress(runIndex, history, x, f, false);
@@ -169,7 +172,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
             history.stepSizes(end + 1, 1) = alpha;
-            if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'SD'); end
+            if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'SD'); end
             print_iteration(iter, alpha, f, fNew, g, gNew, evals);
             [x, f, g] = update_step(xNew, fNew, gNew);
 
@@ -185,12 +188,23 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             else
                 [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d, K, mu, varInd, 1); 
             end
+
+            extendedFit = []; extendedEvals = [];
+            if isfield(evals, 'fit') && ~isempty(evals.fit)
+                [extendedFit, extendedEvals] = extend_polynomial_fit( ...
+                    x, d, K, mu, varInd, evals, extensionOpts);
+            end
+
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
 
             %Print and update history
             history.stepSizes(end+1, 1) = alpha;
             evalHist = store_evals(evalHist, evals, noisy_size);
-            if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'CG'); end
+
+            if plotLive
+                plot_iteration(history, evals, fNew, gNew, alpha, 'CG', ...
+                            extendedEvals, extendedFit);
+            end
 
             if size(D, 2) < noisy_size
                 print_iteration(iter, alpha, f, fNew, g, gNew, evals);
@@ -204,7 +218,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
                 else
                     [alpha, xNew, fNew, gNew, evals] = ...
                         lineSearchFcn(x, f, g, d_prime, K, mu, varInd, 0);
-                    if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'denoise'); end
+                    if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'denoise'); end
                     degreeLog = store_degree_log(degreeLog, evals, iter, true);
                     print_iteration(iter, alpha, f, fNew, g, gNew, evals);
                     [x, f, g] = update_step(xNew, fNew, gNew);
@@ -289,8 +303,9 @@ function lineSearchFcn = select_line_search(config)
 
     switch lower(method)
         case 'polynomial'
+            extOpts = select_extension_opts(config);   % [] om ext_enable 0
             lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
-                line_search_main(x, f, g, d, K, mu, varInd, lsOpts, isSimple);
+                line_search_main(x, f, g, d, K, mu, varInd, lsOpts, isSimple, extOpts);
         case 'backtracking'
             if ~isempty(fieldnames(lsOpts))
                 warning('ls_ options are ignored by the backtracking line search.');
@@ -651,4 +666,34 @@ function history = update_history(history, x, f, g)
     history.normOftravelledDistances(end+1, 1) = norm(history.xInit - x);
     history.xs(:, end+1) = x;
     history.grads(:, end+1) = g;
+end
+
+function extensionOpts = select_extension_opts(config)
+% Keys beginning with ext_ are passed, without the prefix, to
+% extend_polynomial_fit. The pole is not a setting: it follows from the
+% 0.99 scaling in find_search_direction and denoise.
+
+    if isfield(config, 'ext_enable') && config.ext_enable == 0
+        extensionOpts = [];
+        return
+    end
+
+    extensionOpts = struct();
+    keys = fieldnames(config);
+    for i = 1:numel(keys)
+        if startsWith(keys{i}, 'ext_') && ~strcmp(keys{i}, 'ext_enable')
+            extensionOpts.(keys{i}(5:end)) = config.(keys{i});
+        end
+    end
+
+    extensionOpts.pole = 1/0.99;
+    margin = 1e-5;
+    if isfield(extensionOpts, 'limitMargin')
+        margin = extensionOpts.limitMargin;
+        extensionOpts = rmfield(extensionOpts, 'limitMargin');
+    end
+    extensionOpts.alphaLimit = extensionOpts.pole - margin;
+    if isfield(extensionOpts, 'verbose')
+        extensionOpts.verbose = extensionOpts.verbose ~= 0;
+    end
 end
