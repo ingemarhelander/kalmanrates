@@ -41,14 +41,15 @@ while true
     % Experimentell polynomutvidgning.
     extensionOpts = select_extension_opts(config);
 
+    extendedFit = []; extendedEvals = [];
     if isfield(evals, 'fit') && ~isempty(evals.fit)
 
         [extendedFit, extendedEvals] = extend_polynomial_fit( ...
             x, d, K, mu, varInd, evals, extensionOpts);
 
-        % Visa jämförelsen
-        plot_polynomial_extension( ...
-            evals, extendedEvals, extendedFit, d, iter);
+%        Visa jämförelsen
+%        plot_polynomial_extension( ...
+%            evals, extendedEvals, extendedFit, d, iter);
     end
 
     degreeLog = store_degree_log(degreeLog, evals, iter, false);
@@ -56,7 +57,12 @@ while true
     %Print and update history
     history.stepSizes(end+1, 1) = alpha;
     evalHist = store_evals(evalHist, evals, noisy_size);
-    if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'CG'); end
+    % if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'CG'); end
+
+    if plotLive
+        plot_iteration_combined(history, evals, fNew, gNew, alpha, 'CG', ...
+                                extendedEvals, extendedFit);
+    end
 
     %Make sure the last n search direction is stored as a base B and run noisy optimization
     [D, B] = store_direction(D, d, noisy_size);
@@ -72,7 +78,7 @@ while true
             fprintf('Denoising produced no feasible direction; skipping its line search.\n');
         else
             [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d_prime, K, mu, varInd);
-            if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'denoise'); end
+            if plotLive, plot_iteration_combined(history, evals, fNew, gNew, alpha, 'denoise'); end
             degreeLog = store_degree_log(degreeLog, evals, iter, true);
             print_iteration(iter, alpha, f, fNew, g, gNew, evals);
             [x, f, g] = update_step(xNew, fNew, gNew);
