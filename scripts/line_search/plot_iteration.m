@@ -18,6 +18,9 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
 %   Rad 4:   gradval (poäng per grad) för de senaste anpassningarna, samt
 %            en inforuta med grad, antal punkter och stopporsak.
 %
+% Med backtracking (line_search) finns inga polynom; då ritas bara rad 1.
+% Kräver MATLAB R2020b eller senare (tiledlayout i flikar, xline).
+%
 % In:   history        från kalmanOptimizeMain (efter att stepSizes uppdaterats)
 %       evals          utdata från line_search_main
 %       fNew, gNew     funktionsvärde och gradient efter steget
@@ -25,8 +28,8 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
 %       label          (valfri) text i flikens namn, t.ex. 'CG' eller 'denoise'
 %       extendedEvals  (valfri, [] om ingen utvidgning gjordes)
 %       extendedFit    (valfri, [] om ingen utvidgning gjordes)
-%       h              (1e-3) används inte för att välja steget längre, men
-%                      behålls så att anropet liknar plot_iteration
+%       h              (valfri) används inte längre; finns kvar så att
+%                      gamla anrop med h som argument fortfarande fungerar
 
     if nargin < 6 || isempty(label), suffix = ''; else, suffix = [' ' label]; end
     if nargin < 7, extendedEvals = []; end
