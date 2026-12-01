@@ -1,64 +1,54 @@
-function plot_iteration(history, evals, fNew, gNew, h, label)
-% plot_iteration - Live-figur efter varje linjesökning i kalmanOptimizeMain.
+function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
+                                 extendedEvals, extendedFit, h)
+% plot_iteration_combined - En flik per iteration med den slutgiltiga
+% ML-skattningen, datapunkterna och den valda steglängden.
 %
-% Varje iteration får en egen flik (Iter 1, Iter 2, ...) i samma fönster, så
-% du kan bläddra tillbaka i efterhand. De senaste maxTabs (100) flikarna
-% sparas. Den nya fliken väljs automatiskt; vill du titta i en äldre flik
-% under körningen, tryck först på "Pausa" (annars hoppar fönstret till
-% nästa iteration). "Pausa" stoppar körningen efter att fliken ritats,
-% tills du trycker på "Fortsätt".
+% Ersätter förgående plot_iteration och plot_polynomial_extension till en
+% och samma plot-funktion. Använder samma fönster (Tag 'kalmanLineSearchLive')
+% och samma pausknapp som tidigare.
 %
 % Layout (4 rader x 6 kolumner):
-%   Rad 1:   optimeringens förlopp: F, ||g|| (log) och steglängd alpha.
-%   Rad 2-3: till vänster F-F0 mot alpha, till höger dF/dalpha mot alpha.
-%            Alla ML-polynom från sökningen ligger i samma axlar, färgade
-%            efter anpassningsnummer (den senaste tjockast). Triangeln är
-%            polynomets valda maximum. Svarta punkter och tangentstreck är
-%            de observerade F-värdena och lutningarna i den senaste
-%            anpassningen.
-%   Rad 4:   gradval för de senaste 6 anpassningarna. Staplarna är poängen
-%            från select_poly_degree för varje prövad grad (lägre är bättre).
-%            Den valda graden är orange. Med metoden 'threshold' (som saknar
-%            poäng) visas i stället vilka grader som klarade alla gränser (1)
-%            eller inte (0).
+%   Rad 1:   F, ||g|| (log) och steglängd alpha mot iteration.
+%   Rad 2-3: vänster: F-F0 mot alpha, höger: dF/dalpha mot alpha.
+%            Bara det slutgiltiga polynomet ritas: det utökade om
+%            extendedFit finns, annars det sista anpassade polynomet i
+%            evals. Svarta punkter = observationer från den vanliga
+%            sökningen (med tangentstreck om de finns). Den vertikala röda linjen är den
+%            valda steglängden alpha.
+%   Rad 4:   gradval (poäng per grad) för de senaste anpassningarna, samt
+%            en inforuta med grad, antal punkter och stopporsak.
 %
-% Med backtracking (line_search) finns inga polynom; då ritas bara rad 1.
-% Kräver MATLAB R2020b eller senare (tiledlayout i flikar, xline).
-%
-% In:   history  från kalmanOptimizeMain (efter att stepSizes uppdaterats)
-%       evals    utdata från line_search_main
-%       fNew     funktionsvärde efter steget
-%       gNew     gradient efter steget
-%       h        (1e-3) samma som ls_h, används för att hitta polynomets max
-%       label    (valfri) text som läggs till i flikens namn, t.ex. 'denoise',
-%                så att två sökningar i samma iteration går att skilja åt
+% In:   history        från kalmanOptimizeMain (efter att stepSizes uppdaterats)
+%       evals          utdata från line_search_main
+%       fNew, gNew     funktionsvärde och gradient efter steget
+%       alpha          den steglängd som faktiskt valdes/togs
+%       label          (valfri) text i flikens namn, t.ex. 'CG' eller 'denoise'
+%       extendedEvals  (valfri, [] om ingen utvidgning gjordes)
+%       extendedFit    (valfri, [] om ingen utvidgning gjordes)
+%       h              (1e-3) används inte för att välja steget längre, men
+%                      behålls så att anropet liknar plot_iteration
 
-    if nargin < 5 || isempty(h), h = 1e-3; end
-    if nargin < 6 || isempty(label)
-        suffix = '';
-    else
-        suffix = [' ' label];
-    end
-    maxFits = 6;                          % antal anpassningar i rad 4
+    if nargin < 6 || isempty(label), suffix = ''; else, suffix = [' ' label]; end
+    if nargin < 7, extendedEvals = []; end
+    if nargin < 8, extendedFit = []; end
+    if nargin < 9 || isempty(h), h = 1e-3; end %#ok<NASGU>
+
+    maxFits = 4;                          % antal gradval i rad 4
     maxTabs = 100;                        % högsta antal sparade flikar
-    nCol = 6;
+    nCol    = 6;
+    cAlpha  = 1/0.99;                     % polen, samma som i kalmanOptimizeMain
 
-    % Backtracking-sökningen (line_search) anpassar inga polynom och har
-    % varken fit-fälten eller reason; rita då bara förloppet.
-    if ~isfield(evals, 'fit') || ~isfield(evals, 'fitAlphaMax')
-        evals.fit = {};
-    end
-    if ~isfield(evals, 'reason')
-        evals.reason = '';
-    end
-    if ~isfield(evals, 'extensionReason') %#ok<NASGU>
-        % inget att göra, fältet används inte här
-    end
+    if ~isfield(evals, 'fit'),    evals.fit = {};    end
+    if ~isfield(evals, 'reason'), evals.reason = ''; end
+
+    hasExt = isstruct(extendedEvals) && ~isempty(extendedFit) && ...
+             isfield(extendedEvals, 'A') && isfield(extendedEvals, 'F') && ...
+             isfield(extendedEvals, 'fitAlphaMax') && ~isempty(extendedEvals.fitAlphaMax);
 
     iter = numel(history.fvals);
     [fig, tabs] = get_figure();
     tab = uitab(tabs, 'Title', sprintf('Iter %d%s', iter, suffix));
-    while numel(tabs.Children) > maxTabs      % släng de äldsta flikarna
+    while numel(tabs.Children) > maxTabs
         delete(tabs.Children(1));
     end
     tl = tiledlayout(tab, 4, nCol, 'TileSpacing', 'compact', 'Padding', 'compact');
@@ -83,81 +73,129 @@ function plot_iteration(history, evals, fNew, gNew, h, label)
         text(0.5, 0.5, 'Ingen polynomanpassning gjordes i den här sökningen', ...
              'HorizontalAlignment', 'center');
         axis off
+        finish(tabs, tab, fig);
+        return
+    end
+
+    % ---- Välj slutgiltigt polynom och datapunkter ----
+    F0 = evals.F(1);
+    if hasExt
+        E        = extendedEvals;          % källa för punkter och gradval
+        finalFit = extendedFit;
+        scale    = E.fitAlphaMax{end};
+        Apts     = E.A(:);
+        Fpts     = E.F(:) - F0;
+        isNew    = true(size(Apts));       % nya = inte med i ursprungliga evals.A
+        for k = 1:numel(Apts)
+            isNew(k) = ~any(abs(evals.A(:) - Apts(k)) < 1e-10);
+        end
     else
-        F0 = evals.F(1);                  % startpunkten är första kolumnen
-        % Varje polynom ritas över alla punkter det anpassades till. Alla
-        % giltiga punkter ingår, även de bortom alphaMax (t > 1), så kurvan
-        % ska inte sluta vid alphaMax.
-        tGrid = @(k) linspace(0, max([1; evals.fitAlpha{k}(:)]), 400)';
-        cmap = parula(nFit + 1);          % +1 så sista färgen inte är ljusgul
+        E        = evals;
+        finalFit = evals.fit{end};
+        scale    = evals.fitAlphaMax{end};
+        Apts     = evals.A(:);
+        Fpts     = evals.F(:) - F0;
+        isNew    = false(size(Apts));
+    end
 
-        % ---- Rad 2-3, vänster: F-F0 mot alpha ----
-        axF = nexttile(tl, 7, [2 3]); hold on; grid on
-        hl = gobjects(nFit, 1);
-        labels = cell(nFit, 1);
-        for k = 1:nFit
-            fit  = evals.fit{k};
-            aMax = evals.fitAlphaMax{k};
-            tHat = find_step_length(fit, h, 1);
-            lw = 1;
-            if k == nFit, lw = 2.5; end
-            tt = tGrid(k);
-            hl(k) = plot(tt*aMax, poly_value(fit, tt) - F0, '-', ...
-                         'Color', cmap(k, :), 'LineWidth', lw);
-            plot(tHat*aMax, poly_value(fit, tHat) - F0, 'v', ...
-                 'Color', cmap(k, :), 'MarkerFaceColor', cmap(k, :), 'MarkerSize', 8);
-            labels{k} = sprintf('anpassning %d (grad %d)', k, numel(fit.y) - 1);
-        end
-        % Observerade punkter och tangenter i den senaste anpassningen
-        aMaxL = evals.fitAlphaMax{nFit};
-        a = evals.fitAlpha{nFit}(:)*aMaxL;
-        F = evals.fitF{nFit}(:) - F0;
-        S = evals.fitSlope{nFit}(:);          % dF/dt
-        w = 0.03;                             % halv längd på tangentstrecken (i t)
-        for i = 1:numel(a)
-            plot(a(i) + w*aMaxL*[-1 1], F(i) + S(i)*w*[-1 1], 'k-');
-        end
-        ho = plot(a, F, 'ko', 'MarkerFaceColor', 'k');
-        title('Alla polynom i sökningen (triangel = valt max)');
-        xlabel('\alpha'); ylabel('F - F_0');
-        if nFit <= 8
-            legend([hl; ho], [labels; {'observationer'}], 'Location', 'best');
-        else
-            colormap(axF, cmap(1:nFit, :));
-            cb = colorbar(axF);
-            caxis(axF, [1 nFit]);             % caxis fungerar i alla versioner
-            cb.Label.String = 'anpassning';
-        end
+    % Tangenter (dF/dt) finns bara om fit-fälten följer med i E
+    hasTan = isfield(E, 'fitAlpha') && isfield(E, 'fitF') && isfield(E, 'fitSlope') && ...
+             numel(E.fitSlope) >= 1 && ~isempty(E.fitSlope{end}) && ...
+             numel(E.fitAlpha{end}) == numel(E.fitSlope{end});
+    if hasTan
+        aT = E.fitAlpha{end}(:)*scale;
+        FT = E.fitF{end}(:) - F0;
+        ST = E.fitSlope{end}(:);
+    end
 
-        % ---- Rad 2-3, höger: dF/dalpha mot alpha ----
-        nexttile(tl, 10, [2 3]); hold on; grid on
-        for k = 1:nFit
-            fit  = evals.fit{k};
-            aMax = evals.fitAlphaMax{k};
-            tHat = find_step_length(fit, h, 1);
-            lw = 1;
-            if k == nFit, lw = 2.5; end
-            tt = tGrid(k);
-            plot(tt*aMax, poly_slope(fit, tt)/aMax, '-', ...
-                 'Color', cmap(k, :), 'LineWidth', lw);
-            plot(tHat*aMax, poly_slope(fit, tHat)/aMax, 'v', ...
-                 'Color', cmap(k, :), 'MarkerFaceColor', cmap(k, :), 'MarkerSize', 8);
-        end
-        plot(a, S/aMaxL, 'ko', 'MarkerFaceColor', 'k');
-        yline(0, ':');
-        title('Polynomens derivata och observerade lutningar');
-        xlabel('\alpha'); ylabel('dF/d\alpha');
+    % ---- Alpha-rutnät: tätt nära polen ----
+    aEnd = max([Apts; scale; alpha]);
+    if aEnd < cAlpha
+        sEnd  = -log(1 - aEnd/cAlpha);
+        aGrid = cAlpha*(1 - exp(-linspace(0, sEnd, 800)'));
+    else
+        aGrid = linspace(0, aEnd, 800)';
+    end
+    tGrid = aGrid/scale;
+    fCurve = poly_value(finalFit, tGrid) - F0;
+    dCurve = poly_slope(finalFit, tGrid)/scale;
 
-        % ---- Rad 4: gradval för de senaste anpassningarna ----
-        idx = max(1, nFit - maxFits + 1):nFit;
+    % ---- Rad 2-3, vänster: F-F0 mot alpha ----
+    nexttile(tl, 7, [2 3]); hold on; grid on
+    hCurve = plot(aGrid, fCurve, '-', 'LineWidth', 2.5, 'Color', [0 0.447 0.741]);
+    if hasTan
+        w = 0.03;
+        for i = 1:numel(aT)
+            plot(aT(i) + w*scale*[-1 1], FT(i) + ST(i)*w*[-1 1], 'k-');
+        end
+    end
+    hOld = plot(Apts(~isNew), Fpts(~isNew), 'ko', 'MarkerFaceColor', 'k');
+    handles = [hCurve; hOld];
+    names   = {sprintf('ML-polynom (grad %d)', numel(finalFit.y) - 1); 'observationer'};
+    if any(isNew)
+        hNew = plot(Apts(isNew), Fpts(isNew), 'o', 'Color', [0 0.6 0], ...
+                    'MarkerFaceColor', [0 0.6 0]);
+        handles(end+1) = hNew; names{end+1} = 'nya punkter (utvidgning)';
+    end
+    yMark = interp1(aGrid, fCurve, min(alpha, aGrid(end)), 'linear', 'extrap');
+    hA = xline(alpha, 'r-', sprintf('\\alpha = %.4g', alpha), 'LineWidth', 1.5);
+    plot(alpha, yMark, 'rv', 'MarkerFaceColor', 'r', 'MarkerSize', 8);
+    handles(end+1) = hA; names{end+1} = 'vald steglängd';
+    title('Slutgiltigt ML-polynom och datapunkter');
+    xlabel('\alpha'); ylabel('F - F_0');
+    legend(handles, names, 'Location', 'best');
+
+    % ---- Rad 2-3, höger: dF/dalpha mot alpha ----
+    nexttile(tl, 10, [2 3]); hold on; grid on
+    plot(aGrid, dCurve, '-', 'LineWidth', 2.5, 'Color', [0 0.447 0.741]);
+    if hasTan
+        plot(aT, ST/scale, 'ko', 'MarkerFaceColor', 'k');
+    end
+    yline(0, ':');
+    xline(alpha, 'r-', 'LineWidth', 1.5);
+    plot(alpha, interp1(aGrid, dCurve, min(alpha, aGrid(end)), 'linear', 'extrap'), ...
+         'rv', 'MarkerFaceColor', 'r', 'MarkerSize', 8);
+    title('Polynomets derivata och observerade lutningar');
+    xlabel('\alpha'); ylabel('dF/d\alpha');
+
+    % ---- Rad 4: gradval (senaste maxFits anpassningarna) + info ----
+    canShowDegrees = isfield(E, 'fit') && isfield(E, 'fitInfo') && isfield(E, 'fitAlpha');
+    if canShowDegrees
+        nE  = numel(E.fit);
+        idx = max(1, nE - maxFits + 1):nE;
         for c = 1:numel(idx)
             k = idx(c);
             nexttile(tl, 3*nCol + c);
-            plot_degree_choice(evals.fit{k}, evals.fitInfo{k}, k, numel(evals.fitAlpha{k}));
+            plot_degree_choice(E.fit{k}, E.fitInfo{k}, k, numel(E.fitAlpha{k}));
             if c == 1, ylabel('poäng'); end
         end
     end
 
+    nexttile(tl, 3*nCol + 5, [1 2]); axis off
+    info = {sprintf('Vald grad: %d', numel(finalFit.y) - 1)
+            sprintf('Valt alpha: %.6g', alpha)
+            sprintf('Antal punkter: %d', numel(Apts))};
+    if hasExt
+        if isfield(extendedEvals, 'extensionEvaluations')
+            nNewEval = extendedEvals.extensionEvaluations;
+        else
+            nNewEval = nnz(isNew);
+        end
+        info{end+1} = sprintf('Nya Kalman-utvärderingar: %d', nNewEval);
+        if isfield(extendedEvals, 'extensionReason')
+            info{end+1} = 'Stopporsak (utvidgning):';
+            info{end+1} = extendedEvals.extensionReason;
+        end
+    else
+        info{end+1} = 'Ingen utvidgning';
+    end
+    text(0.02, 0.98, info, 'Units', 'normalized', 'VerticalAlignment', 'top', ...
+         'Interpreter', 'none', 'FontSize', 8);
+
+    finish(tabs, tab, fig);
+end
+
+function finish(tabs, tab, fig)
     tabs.SelectedTab = tab;                   % visa den nya fliken
     drawnow;
     wait_if_paused(fig);
@@ -180,12 +218,12 @@ function plot_degree_choice(fit, info, k, m)
     degrees = info.degree(:);
     if isfield(info, 'scores') && any(isfinite(info.scores))
         vals = info.scores(:);                % score-metoden: lägre är bättre
-        yl = 'poäng';
+        isScore = true;
     else
         vals = double(info.accepted(:));      % threshold-metoden: 1 = godkänd
-        yl = 'godkänd';
+        isScore = false;
     end
-    vals(~isfinite(vals)) = 0;                % ogiltiga anpassningar ritas som 0
+    vals(~isfinite(vals)) = 0;
 
     b = bar(degrees, vals);
     b.FaceColor = 'flat';
@@ -196,9 +234,7 @@ function plot_degree_choice(fit, info, k, m)
     end
     xticks(degrees);
     xlabel(sprintf('grad (m = %d)', m), 'FontSize', 8);
-    if ~strcmp(yl, 'poäng')
-        ylim([0 1.2]);
-    end
+    if ~isScore, ylim([0 1.2]); end
     title(ttl, 'FontSize', 8);
 end
 
@@ -212,7 +248,7 @@ function [fig, tabs] = get_figure()
             tabs = tabs(1);
             return
         end
-        delete(fig);          % gammalt fönster utan flikar: skapa om det
+        delete(fig);
     end
     fig = figure('Tag', 'kalmanLineSearchLive', 'Name', 'Linjesökning (live)', ...
                  'NumberTitle', 'off', 'Units', 'normalized', ...
@@ -232,7 +268,6 @@ function toggle_label(src, ~)
 end
 
 function wait_if_paused(fig)
-% Står kvar här tills knappen släpps (eller fönstret stängs).
     btn = findobj(fig, 'Tag', 'pauseButton');
     while ~isempty(btn) && isgraphics(btn) && btn.Value
         pause(0.1);
