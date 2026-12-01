@@ -39,7 +39,7 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
 
     if ~isempty(existing)
         alphaCurrent = extendedEvals.A(existing);
-        fprintf('  Extension: alpha = %.6f finns redan.\n', alphaCurrent);
+        say(opts, '  Extension: alpha = %.6f finns redan.\n', alphaCurrent);
     else
         [alphaTry, isValid] = find_valid_alpha( ...
             x, d, K, varInd, alphaCurrent, alphaStart, opts);
@@ -47,8 +47,7 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         if ~isValid
             extendedEvals.extensionReason = ...
                 'Ingen giltig startpunkt kunde hittas vid alpha = 0.95.';
-            fprintf('  Extension stoppad: %s\n', ...
-                    extendedEvals.extensionReason);
+            say(opts, '  Extension stoppad: %s\n', extendedEvals.extensionReason);
             return
         end
 
@@ -57,8 +56,7 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         if ~(isfinite(fTry) && all(isfinite(gTry)))
             extendedEvals.extensionReason = ...
                 'Kalman returnerade NaN/Inf vid startpunkten.';
-            fprintf('  Extension stoppad: %s\n', ...
-                    extendedEvals.extensionReason);
+            say(opts, '  Extension stoppad: %s\n', extendedEvals.extensionReason);
             return
         end
 
@@ -70,7 +68,7 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         [extendedFit, extendedEvals] = refit_polynomial( ...
             extendedEvals, alphaMax, d);
 
-        fprintf('  Extension: startpunkt alpha = %.6f\n', alphaCurrent);
+        say(opts, '  Extension: startpunkt alpha = %.6f\n', alphaCurrent);
     end
 
     nNewEvals = 0;
@@ -81,8 +79,8 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         tCurrent = alphaCurrent / alphaMax;
         derivative = poly_slope(extendedFit, tCurrent) / alphaMax;
 
-        fprintf('  Extension: alpha = %.6f, dF/dalpha = %+.6e\n', ...
-                alphaCurrent, derivative);
+        say(opts, '  Extension: alpha = %.6f, dF/dalpha = %+.6e\n', ...
+            alphaCurrent, derivative);
 
         if derivative <= -opts.derivativeThreshold
             stopReason = sprintf( ...
@@ -158,8 +156,8 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         [extendedFit, extendedEvals] = refit_polynomial( ...
             extendedEvals, alphaMax, d);
 
-        fprintf('  Extension: ny punkt alpha = %.6f, F = %.8f\n', ...
-                alphaCurrent, fTry);
+        say(opts, '  Extension: ny punkt alpha = %.6f, F = %.8f\n', ...
+            alphaCurrent, fTry);
     end
 
     if isempty(stopReason)
@@ -169,8 +167,8 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
     extendedEvals.extensionReason = stopReason;
     extendedEvals.extensionEvaluations = nNewEvals;
 
-    fprintf('  Extension avslutad efter %d nya utvärderingar: %s\n', ...
-            nNewEvals, stopReason);
+    say(opts, '  Extension avslutad efter %d nya utvärderingar: %s\n', ...
+        nNewEvals, stopReason);
 end
 
 
@@ -260,5 +258,12 @@ function opts = default_extension_opts(opts)
         if ~isfield(opts, names{k})
             opts.(names{k}) = def.(names{k});
         end
+    end
+end
+
+function say(opts, varargin)
+% Skriver bara ut om ext_verbose är på.
+    if opts.verbose
+        fprintf(varargin{:});
     end
 end

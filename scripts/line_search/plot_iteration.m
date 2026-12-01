@@ -1,11 +1,11 @@
 function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
                                  extendedEvals, extendedFit, h)
-% plot_iteration_combined - En flik per iteration med den slutgiltiga
+% plot_iteration - En flik per iteration med den slutgiltiga
 % ML-skattningen, datapunkterna och den valda steglängden.
 %
 % Ersätter förgående plot_iteration och plot_polynomial_extension till en
 % och samma plot-funktion. Använder samma fönster (Tag 'kalmanLineSearchLive')
-% och samma pausknapp som tidigare.
+% som tidigare. Den nya fliken väljs automatiskt när den ritats.
 %
 % Layout (4 rader x 6 kolumner):
 %   Rad 1:   F, ||g|| (log) och steglängd alpha mot iteration.
@@ -49,7 +49,7 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
              isfield(extendedEvals, 'fitAlphaMax') && ~isempty(extendedEvals.fitAlphaMax);
 
     iter = numel(history.fvals);
-    [fig, tabs] = get_figure();
+    [fig, tabs] = get_figure(); %#ok<ASGLU>
     tab = uitab(tabs, 'Title', sprintf('Iter %d%s', iter, suffix));
     while numel(tabs.Children) > maxTabs
         delete(tabs.Children(1));
@@ -76,7 +76,7 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
         text(0.5, 0.5, 'Ingen polynomanpassning gjordes i den här sökningen', ...
              'HorizontalAlignment', 'center');
         axis off
-        finish(tabs, tab, fig);
+        show_tab(tabs, tab);
         return
     end
 
@@ -179,12 +179,6 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
             sprintf('Valt alpha: %.6g', alpha)
             sprintf('Antal punkter: %d', numel(Apts))};
     if hasExt
-        if isfield(extendedEvals, 'extensionEvaluations')
-            nNewEval = extendedEvals.extensionEvaluations;
-        else
-            nNewEval = nnz(isNew);
-        end
-        info{end+1} = sprintf('Nya Kalman-utvärderingar: %d', nNewEval);
         if isfield(extendedEvals, 'extensionReason')
             info{end+1} = 'Stopporsak (utvidgning):';
             info{end+1} = extendedEvals.extensionReason;
@@ -195,13 +189,12 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
     text(0.02, 0.98, info, 'Units', 'normalized', 'VerticalAlignment', 'top', ...
          'Interpreter', 'none', 'FontSize', 8);
 
-    finish(tabs, tab, fig);
+    show_tab(tabs, tab);
 end
 
-function finish(tabs, tab, fig)
+function show_tab(tabs, tab)
     tabs.SelectedTab = tab;                   % visa den nya fliken
     drawnow;
-    wait_if_paused(fig);
 end
 
 function plot_degree_choice(fit, info, k, m)
@@ -242,7 +235,7 @@ function plot_degree_choice(fit, info, k, m)
 end
 
 function [fig, tabs] = get_figure()
-% Hittar fönstret eller skapar det (med pausknapp) första gången.
+% Hittar fönstret eller skapar det första gången.
     fig = findobj('Type', 'figure', 'Tag', 'kalmanLineSearchLive');
     if ~isempty(fig)
         fig = fig(1);
@@ -256,23 +249,5 @@ function [fig, tabs] = get_figure()
     fig = figure('Tag', 'kalmanLineSearchLive', 'Name', 'Linjesökning (live)', ...
                  'NumberTitle', 'off', 'Units', 'normalized', ...
                  'Position', [0.05 0.05 0.9 0.85]);
-    tabs = uitabgroup(fig, 'Units', 'normalized', 'Position', [0 0.05 1 0.95]);
-    uicontrol(fig, 'Style', 'togglebutton', 'String', 'Pausa', ...
-              'Units', 'pixels', 'Position', [10 10 90 28], ...
-              'Tag', 'pauseButton', 'Callback', @toggle_label);
-end
-
-function toggle_label(src, ~)
-    if src.Value
-        src.String = 'Fortsätt';
-    else
-        src.String = 'Pausa';
-    end
-end
-
-function wait_if_paused(fig)
-    btn = findobj(fig, 'Tag', 'pauseButton');
-    while ~isempty(btn) && isgraphics(btn) && btn.Value
-        pause(0.1);
-    end
+    tabs = uitabgroup(fig, 'Units', 'normalized', 'Position', [0 0 1 1]);
 end
