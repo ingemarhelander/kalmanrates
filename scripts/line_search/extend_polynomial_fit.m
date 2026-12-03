@@ -1,7 +1,18 @@
 function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
     x, d, K, mu, varInd, evals, opts)
-% Experimentell utvidgning av det senaste ML-polynomfitet.
-% Ändrar inte optimeringens x, f, g eller valda steg.
+% Utökning av linjesökningen mot variansgränsen (polen vid alpha = pole).
+%
+% Anropas av line_search_main bara när toppen ligger bortom linjesökningens
+% punkter: den bästa punkten är den längst till höger och lutningen där är
+% inte liten (se line_search_main). Punkterna ingår i det som returneras,
+% så den bästa av dem kan bli det valda steget.
+%
+%   Start: från den bästa punkten om den ligger vid eller bortom startAlpha,
+%          annars mäts startAlpha först.
+%   Steg:  jämnt i s = -log(1 - alpha/pole), tätare mot polen.
+%   Stopp: när den uppmätta lutningen i senaste punkten är <= 0 (maximum
+%          passerat och inringat), när inget steg återstår före polen,
+%          eller efter maxEvals punkter.
 
     if nargin < 7 || isempty(opts)
         opts = struct();
@@ -43,11 +54,21 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         extendedEvals.nr = NaN(size(extendedEvals.A));
     end
 
+    % Bästa punkten från linjesökningen
+    [~, jBest] = max(extendedEvals.F);
+    alphaBest = extendedEvals.A(jBest);
+
     % Återanvänd startpunkten om den redan finns.
     existing = find(abs(extendedEvals.A - alphaStart) <= ...
                     opts.duplicateTol, 1);
 
-    if ~isempty(existing)
+    if alphaBest >= alphaStart
+        % Bästa punkten ligger redan vid eller bortom startAlpha: fortsätt
+        % därifrån mot polen i stället för att mäta startAlpha (som ligger
+        % till vänster om den bästa punkten och inte kan vara bättre).
+        alphaCurrent = alphaBest;
+        say(opts, '  Extension: startar från bästa punkten alpha = %.6f\n', alphaCurrent);
+    elseif ~isempty(existing)
         alphaCurrent = extendedEvals.A(existing);
         say(opts, '  Extension: alpha = %.6f finns redan.\n', alphaCurrent);
     else
@@ -88,15 +109,18 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
 
     while nNewEvals < opts.maxEvals
 
-        tCurrent = alphaCurrent / alphaMax;
-        derivative = poly_slope(extendedFit, tCurrent) / alphaMax;
+        % Uppmätt lutning i senaste punkten. <= 0: maximum är passerat och
+        % ligger mellan den här punkten och den förra.
+        iCur = find(abs(extendedEvals.A - alphaCurrent) <= opts.duplicateTol, 1, 'last');
+        slope = extendedEvals.G(:, iCur)'*d;
 
         say(opts, '  Extension: alpha = %.6f, dF/dalpha = %+.6e\n', ...
-            alphaCurrent, derivative);
+            alphaCurrent, slope);
 
-        if derivative <= -opts.derivativeThreshold
+        if slope <= 0
             stopReason = sprintf( ...
-                'dF/dalpha nådde -%.3e.', opts.derivativeThreshold);
+                'lutningen är %+.3e <= 0 vid alpha = %.4g, maximum passerat.', ...
+                slope, alphaCurrent);
             break
         end
 
@@ -270,7 +294,6 @@ function opts = default_extension_opts(opts)
     def = struct( ...
         'startAlpha', 0.95, ...
         'alphaLimit', 1.3, ...
-        'derivativeThreshold', 1e6, ...
         'negSlope', 0.4, ...
         'stepScale', 0.02, ...
         'slopeFloor', 1e-8, ...
