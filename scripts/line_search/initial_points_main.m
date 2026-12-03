@@ -1,9 +1,9 @@
-function alphas = initial_points_main(alpha1)
-% initial_points_main - De fyra första steglängderna i line_search_main.
+function alphas = initial_points_main(alpha1, fractions)
+% initial_points_main - De första steglängderna i line_search_main.
 %
-% alpha1 kommer från initial_step_length_main. Utöver den mäts 3*alpha1/4,
-% alpha1/2 och alpha1/4. Med startpunkten (alpha = 0) blir det 5 punkter
-% innan första polynomanpassningen.
+% alpha1 kommer från initial_step_length_main. Som standard mäts utöver
+% den 3*alpha1/4, alpha1/2 och alpha1/4. Med startpunkten (alpha = 0) blir
+% det 5 punkter innan första polynomanpassningen.
 %
 % Varför 5 punkter:
 %   - Statistiken: polynomet av grad 2 har 3 koefficienter och dess
@@ -20,8 +20,13 @@ function alphas = initial_points_main(alpha1)
 % som är sämre än F0; med fallande ordning ligger nästa förvalda punkt
 % ändå alltid i [0, alphaMax].
 %
-% In:   alpha1  första steglängden, i (0, 1]
-% Ut:   alphas  [alpha1, 3*alpha1/4, alpha1/2, alpha1/4], mäts i den ordningen
+% In:   alpha1     första steglängden, i (0, 1]
+%       fractions  (valfri) andelar av alpha1, strikt fallande i (0, 1].
+%                  Standard [1, 3/4, 1/2, 1/4] (ls_initialPoints).
+% Ut:   alphas     alpha1*fractions, mäts i den ordningen
 
-    alphas = alpha1*[1, 3/4, 1/2, 1/4];
+    if nargin < 2 || isempty(fractions)
+        fractions = [1, 3/4, 1/2, 1/4];
+    end
+    alphas = alpha1*fractions(:)';
 end

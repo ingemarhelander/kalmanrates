@@ -169,6 +169,7 @@ flowchart TD
 - `kalmanOptimizeMatlab.m` – ML-skattning med `fmincon`
 - `kalmanOptimizeSD.m` – ML-skattning med brantaste lutning
 - `functions/` – hjälpfunktioner för sökriktning och linjesökning; `noisy_optimization.m` är en platshållare
+- `lineSearchEval/` – utvärdering av linjesökningens parametrar (#97) på syntetiska testproblem, utan Kalman-data: `runLineSearchEvaluation('quick')` (ca 3 min) eller `('full')`. En räknande `kalmanObj`-attrapp i `stubs/` mäter kostnaden. Resultat i `data/lineSearchEval_<tid>/`
 - `checkLaptopSample.m` – kontrollerar modellen, ett RTS-steg och gradienter utan att spara resultat
 - `checkMexRegression.m` – sparar referens före omkompilering och jämför värden och gradienter efteråt
 
@@ -191,6 +192,7 @@ De tre optimeringsskripten laddar det ursprungliga sparade Kalman-objektet via `
 - `testDataLimit.m` – testar dataurval, oförändrade parametrar och PCA med kort historik
 - `testAdCounts.m` – kör räknartesterna i `mex/testAdCountsMex.cpp`, som byggs av `compileMex`
 - `test_denoise_quadratic_approximation.m` – testar denoising med små syntetiska problem
+- `testLineSearchEvaluation.m` – testar utvärderingssviten i `scripts/lineSearchEval/` (testproblem, räknare, körningar, figurer)
 - `demo_denoise.m` – visar denoising på en brusig kvadratisk funktion med plots och vinkelfel
 
 **mex/**

@@ -59,6 +59,11 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %   minEvals  (1)     stoppet på liten lutning gäller först efter så många
 %                     punkter. 1 påverkar ingenting (gäller direkt).
 %   alphaMin  (1e-10) kortaste första steg
+%   deltaF    (100)   förutsagd ökning g'*d*alpha i första punkten
+%                     (initial_step_length_main)
+%   initialPoints ([1 3/4 1/2 1/4]) förvalda punkter som andelar av första
+%                     steget, strikt fallande i (0, 1] (initial_points_main).
+%                     I config skrivs de på en rad: ls_initialPoints 1 0.75 0.5 0.25
 %   showDegree (0)    1: skriv gradvalet under varje tabellrad (LR för varje
 %                     prövat steg q -> q+1 eller q -> q+2, sigmaF och sigmaG
 %                     före och efter)
@@ -93,8 +98,8 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     evals.Q = NaN;  evals.AHat = NaN;  evals.reason = '';  evals.fits = {};
     alphas = 0;                  % steglängd för varje kolumn i evals
     alphaMax = 1;                % övre gräns, krymper när en punkt bortom bästa är dålig
-    alpha1 = initial_step_length_main(g, d, opts.alphaMin);     % första punkten, i [alphaMin, 1]
-    pending = initial_points_main(alpha1);   % förvalda punkter: alpha1, 3/4, 1/2, 1/4 av alpha1
+    alpha1 = initial_step_length_main(g, d, opts.alphaMin, opts.deltaF);  % första punkten, i [alphaMin, 1]
+    pending = initial_points_main(alpha1, opts.initialPoints);  % förvalda punkter (standard alpha1, 3/4, 1/2, 1/4 av alpha1)
     S0 = g'*d;                   % startlutning
     stop = false;
 
@@ -369,7 +374,7 @@ function opts = default_opts(opts)
     def = struct('h', 1e-3, 'dMin', 5e-8, 'c', 0.05, 'maxEvals', 25, ...
                  'alphaMin', 1e-10, 'minEvals', 1, 'showDegree', 0, 'saveFits', 0, ...
                  'shrinkAlphaMax', 1, 'verbose', 0, 'maxMethod', 'grid', 'nGrid', 50, ...
-                 'maxLineSearch', 5);
+                 'maxLineSearch', 5, 'deltaF', 100, 'initialPoints', [1, 3/4, 1/2, 1/4]);
     unknown = setdiff(fieldnames(opts), fieldnames(def));
     if ~isempty(unknown)
         error('Okänd parameter för linjesökningen: %s', strjoin(unknown, ', '));
@@ -390,4 +395,17 @@ function opts = default_opts(opts)
          && opts.nGrid == round(opts.nGrid))
         error('ls_nGrid måste vara ett positivt heltal.');
     end
+    if ~(isscalar(opts.deltaF) && isnumeric(opts.deltaF) && isfinite(opts.deltaF) && opts.deltaF > 0)
+        error('ls_deltaF måste vara ett positivt tal.');
+    end
+    % readConfig ger "1 0.75 0.5 0.25" som text
+    if ischar(opts.initialPoints) || isstring(opts.initialPoints)
+        opts.initialPoints = sscanf(char(opts.initialPoints), '%f')';
+    end
+    p = opts.initialPoints;
+    if ~(isnumeric(p) && isvector(p) && ~isempty(p) && all(isfinite(p)) ...
+         && all(p > 0 & p <= 1) && all(diff(p) < 0))
+        error('ls_initialPoints måste vara strikt fallande tal i (0, 1], t.ex. 1 0.75 0.5 0.25.');
+    end
+    opts.initialPoints = p(:)';
 end

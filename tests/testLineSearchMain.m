@@ -211,6 +211,42 @@ classdef testLineSearchMain < matlab.unittest.TestCase
             testCase.verifyEqual(evals.A(2), 0.1);  % 100/2000 < alphaMin
         end
 
+        function deltaFSetsFirstStep(testCase)
+            % ls_deltaF: första steget är deltaF/S0 (S0 = 2000 här).
+            K = @(x) deal(-1e3*(x(1) - 1)^2, [-2e3*(x(1) - 1); 0]);
+            [f0, g0] = K([0; 0]);
+            [~, ~, ~, ~, evals] = runQuiet([0; 0], f0, g0, [1; 0], K, ...
+                struct('alphaMin', 1e-6, 'deltaF', 10));
+            testCase.verifyEqual(evals.A(2), 10/2000, 'AbsTol', 1e-15);
+            testCase.verifyError(@() runQuiet([0; 0], f0, g0, [1; 0], K, ...
+                struct('deltaF', -1)), ?MException);
+        end
+
+        function initialPointsCanBeChosen(testCase)
+            % ls_initialPoints [1 0.5]: två förvalda punkter, sedan polynom.
+            K = @(x) deal(-1e3*(x(1) - 1)^2, [-2e3*(x(1) - 1); 0]);
+            [f0, g0] = K([0; 0]);              % alpha1 = 100/2000 = 0.05
+            [~, ~, ~, ~, evals] = runQuiet([0; 0], f0, g0, [1; 0], K, ...
+                struct('alphaMin', 1e-3, 'initialPoints', [1 0.5]));
+            testCase.verifyEqual(evals.A(2:3), 0.05*[1 0.5], 'AbsTol', 1e-15);
+            testCase.verifyTrue(isnan(evals.Q(2)));
+            testCase.verifyFalse(isnan(evals.Q(3)));
+            % Som text, som readConfig ger raden "ls_initialPoints 1 0.5 0.25"
+            [~, ~, ~, ~, evals] = runQuiet([0; 0], f0, g0, [1; 0], K, ...
+                struct('alphaMin', 1e-3, 'initialPoints', '1 0.5 0.25'));
+            testCase.verifyEqual(evals.A(2:4), 0.05*[1 0.5 0.25], 'AbsTol', 1e-15);
+        end
+
+        function invalidInitialPointsGiveError(testCase)
+            K = @(x) deal(-1e3*(x(1) - 1)^2, [-2e3*(x(1) - 1); 0]);
+            [f0, g0] = K([0; 0]);
+            bad = {[0.5 1], [1.5 1], [1 0], [], 'ett'};
+            for k = 1:numel(bad)
+                testCase.verifyError(@() runQuiet([0; 0], f0, g0, [1; 0], K, ...
+                    struct('initialPoints', bad{k})), ?MException);
+            end
+        end
+
         function nonAscentDirectionEvaluatesNothing(testCase)
             % dF/dalpha(0) < 0: ingen Kalman-körning, startpunkten returneras.
             K = objective(0.05, 0.1);
