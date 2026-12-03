@@ -78,7 +78,10 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         opts = struct();
     end
 
-    if nargin < 9
+    if nargin < 9 || isempty(isSimple)
+        isSimple = 0;
+    end
+    if nargin < 10
         extOpts = [];            % tom: ingen extension
     end
 
@@ -191,12 +194,12 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         reason = stop_reason(k, alphas, evals, iBest, alphaHat, alphaMax, d, S0, opts);
         if ~isempty(reason)
             evals.reason = reason;
-            print_rest(v, q, [], 'stopp', degreeLine);
+            print_rest(v, q, [], ['stopp', fit_note(fit)], degreeLine);
             stop = true;
             break
         end
         alphaNew = alphaHat;
-        print_rest(v, q, alphaNew, 'polynomets max', degreeLine);
+        print_rest(v, q, alphaNew, ['polynomets max', fit_note(fit)], degreeLine);
     end
     if ~stop
         evals.reason = sprintf('maxEvals = %d punkter utvärderade', opts.maxEvals);
@@ -209,12 +212,16 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     nInvalid = numel(alphas) - numel(ok);
     evals.X = evals.X(:, ok);  evals.F = evals.F(ok);  evals.G = evals.G(:, ok);
     evals.A = evals.A(ok);  evals.Q = evals.Q(ok);  evals.AHat = evals.AHat(ok);
+    evals.nr = ok - 1;           % radnummer i tabellen (0 = startpunkten)
 
     % Extension: mät fler punkter mot polen och anpassa om. Resultatet
     % (evals.fit{end} är den utökade anpassningen) ingår i det som returneras.
     % evals.base sparar linjesökningen utan extension, för plottning.
+    % Extensionens punkter skrivs som vanliga rader i samma tabell och
+    % numreras vidare efter linjesökningens.
     if ~isempty(extOpts) && ~isempty(evals.fit)
         base = evals;
+        extOpts.table = struct('show', v, 'f0', f, 'firstNr', numel(alphas));
         [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
         evals.base = base;
     end
@@ -239,12 +246,16 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         invalidNote = sprintf(', %d ogiltiga', nInvalid);
     end
     if alpha > 0
-        chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', j - 1, alpha, fNew - f);
+        chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', evals.nr(j), alpha, fNew - f);
     else
         chosen = 'valt startpunkten (ingen förbättring)';
     end
     if v
-        fprintf('  Stopp efter %d %s%s: %s\n  -> %s\n', n, word, invalidNote, evals.reason, chosen);
+        fprintf('  Stopp efter %d %s%s: %s\n', n, word, invalidNote, evals.reason);
+        if isfield(evals, 'extensionReason')
+            fprintf('  Utökningen stoppade: %s\n', evals.extensionReason);
+        end
+        fprintf('  -> %s\n', chosen);
     end
 end
 
@@ -309,6 +320,16 @@ function print_rest(v, q, alphaNext, why, degreeLine)
     fprintf('  %4s  %-9s  %s\n', qStr, nextStr, why);
     if nargin >= 5
         fprintf('%s', degreeLine);
+    end
+end
+
+function s = fit_note(fit)
+% Markering i kolumnen "varför" när det valda polynomet är osäkert.
+    s = '';
+    if isfield(fit, 'illConditioned') && fit.illConditioned
+        s = ' (polynomet dåligt bestämt)';
+    elseif isfield(fit, 'converged') && ~fit.converged
+        s = ' (polynomet ej konvergerat)';
     end
 end
 
