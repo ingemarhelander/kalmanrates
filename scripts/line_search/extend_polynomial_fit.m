@@ -33,6 +33,16 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
     alphaCurrent = 0;
     alphaStart = opts.startAlpha;
 
+    % Radnummer för nya punkter, fortsätter linjesökningens numrering
+    if ~isempty(opts.table)
+        nextNr = opts.table.firstNr;
+    else
+        nextNr = NaN;
+    end
+    if ~isfield(extendedEvals, 'nr')
+        extendedEvals.nr = NaN(size(extendedEvals.A));
+    end
+
     % Återanvänd startpunkten om den redan finns.
     existing = find(abs(extendedEvals.A - alphaStart) <= ...
                     opts.duplicateTol, 1);
@@ -61,12 +71,14 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         end
 
         extendedEvals = append_evaluation( ...
-            extendedEvals, alphaTry, x + alphaTry*d, fTry, gTry);
+            extendedEvals, alphaTry, x + alphaTry*d, fTry, gTry, nextNr);
+        nextNr = nextNr + 1;
 
         alphaCurrent = alphaTry;
 
         [extendedFit, extendedEvals] = refit_polynomial( ...
             extendedEvals, alphaMax, d);
+        print_row(opts, extendedEvals, extendedFit, d);
 
         say(opts, '  Extension: startpunkt alpha = %.6f\n', alphaCurrent);
     end
@@ -148,13 +160,15 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         end
 
         extendedEvals = append_evaluation( ...
-            extendedEvals, alphaTry, x + alphaTry*d, fTry, gTry);
+            extendedEvals, alphaTry, x + alphaTry*d, fTry, gTry, nextNr);
+        nextNr = nextNr + 1;
 
         alphaCurrent = alphaTry;
         nNewEvals = nNewEvals + 1;
 
         [extendedFit, extendedEvals] = refit_polynomial( ...
             extendedEvals, alphaMax, d);
+        print_row(opts, extendedEvals, extendedFit, d);
 
         say(opts, '  Extension: ny punkt alpha = %.6f, F = %.8f\n', ...
             alphaCurrent, fTry);
@@ -193,8 +207,29 @@ function [alphaTry, isValid] = find_valid_alpha( ...
 end
 
 
-function evals = append_evaluation(evals, alpha, xNew, fNew, gNew)
+function print_row(opts, evals, fit, d)
+% Tabellrad för senaste punkten, i samma format som line_search_main.
+    if isempty(opts.table) || ~opts.table.show
+        return
+    end
+    note = '';
+    if isfield(fit, 'illConditioned') && fit.illConditioned
+        note = ' (polynomet dåligt bestämt)';
+    elseif isfield(fit, 'converged') && ~fit.converged
+        note = ' (polynomet ej konvergerat)';
+    end
+    q = evals.Q(end);
+    qStr = '';
+    if ~isnan(q)
+        qStr = sprintf('%d', q);
+    end
+    fprintf('    %2d  %.3e  %+.3e  %+.3e  %4s  %-9s  %s\n', evals.nr(end), evals.A(end), ...
+            evals.F(end) - opts.table.f0, evals.G(:, end)'*d, qStr, '', ['utökning', note]);
+end
 
+function evals = append_evaluation(evals, alpha, xNew, fNew, gNew, nr)
+
+    evals.nr(end+1) = nr;
     evals.X(:, end+1) = xNew;
     evals.F(end+1) = fNew;
     evals.G(:, end+1) = gNew;
@@ -245,7 +280,8 @@ function opts = default_extension_opts(opts)
         'pole', 1/0.99, ...
         'verbose', false, ...
         'dS', 0.5, ...
-        'duplicateTol', 1e-10);
+        'duplicateTol', 1e-10, ...
+        'table', []);            % sätts av line_search_main: show, f0, firstNr
 
     unknown = setdiff(fieldnames(opts), fieldnames(def));
     if ~isempty(unknown)
