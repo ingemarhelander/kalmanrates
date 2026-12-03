@@ -23,7 +23,7 @@ function [q, fit, info] = select_poly_degree(alpha, F, S, opts)
 %             användes), sigmaF och sigmaG (rader: [qFrom; qTo])
 
     qMin = 2;        % grad 1 har inget maximum
-    qCap = 6;
+    qCap = 15;
     crit = 3.8415;   % chi2inv(0.95, 1): 5 % risk att höja graden av rent brus
     crit2 = 9.2103;  % chi2inv(0.99, 2): hopp två grader, strängare eftersom
                      % ett extra test annars ger fler falsklarm
@@ -32,21 +32,38 @@ function [q, fit, info] = select_poly_degree(alpha, F, S, opts)
         lookAhead = logical(opts.lookAhead);
     end
 
+    pole = [];
+    if nargin >= 4 && isfield(opts, 'pole')
+        pole = opts.pole;
+    end
+
     % Sortera punkterna efter alpha
     [alpha, order] = sort(alpha(:));
     F = F(:);  F = F(order);
     S = S(:);  S = S(order);
+
+    if ~isempty(pole)
+        if any(alpha >= pole)
+            error('select_poly_degree:poleInside', 'alpha must be < pole.');
+        end
+        x  = -log(1 - alpha/pole);
+        Sx = S .* (pole - alpha);
+    else
+        x  = alpha;
+        Sx = S;
+    end
+
     m = numel(alpha);
     qMax = max(qMin, min(qCap, m - 2));
 
     q = qMin;
-    fit = poly_fit_ml(alpha, F, S, q);
+    fit = poly_fit_ml(x, F, Sx, q);
     info = struct('LR', [], 'qFrom', [], 'qTo', [], 'critTest', [], ...
                   'sigmaF', zeros(2, 0), 'sigmaG', zeros(2, 0), ...
                   'crit', crit, 'crit2', crit2, 'qMax', qMax, 'm', m);
     while q < qMax
         % Varmstart i vikterna för grad q, så att LR >= 0
-        [fitNext, ok] = try_fit(alpha, F, S, q + 1, fit);
+        [fitNext, ok] = try_fit(x, F, Sx, q + 1, fit);
         if ~ok
             break                    % grad q+1 går inte att bestämma: behåll q
         end
@@ -62,7 +79,7 @@ function [q, fit, info] = select_poly_degree(alpha, F, S, opts)
         if ~lookAhead || q + 2 > qMax || m < q + 5
             break
         end
-        [fitNext2, ok] = try_fit(alpha, F, S, q + 2, fitNext);
+        [fitNext2, ok] = try_fit(x, F, Sx, q + 2, fitNext);
         if ~ok
             break
         end
@@ -73,6 +90,9 @@ function [q, fit, info] = select_poly_degree(alpha, F, S, opts)
         q = q + 2;
         fit = fitNext2;
     end
+
+    fit.pole = pole;
+
 end
 
 function [fit, ok] = try_fit(alpha, F, S, q, fit0)

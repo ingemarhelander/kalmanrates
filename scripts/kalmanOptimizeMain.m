@@ -74,6 +74,7 @@ for k = 2:numStarts
         [fk, gk] = kalmanObj(startPoints(:, k), K, mu, varInd);
         if (isfinite(fk) && all(isfinite(gk))) || attempt == 20
             break;  % after 20 halvings the point is ~x; run_single_start skips it if still invalid
+
         end
         s = s / 2;
     end
@@ -83,6 +84,10 @@ for k = 2:numStarts
     end
     fprintf('\n');
 end
+
+% Progress per start point is saved after every iteration in
+% data/kalmanOptimizeProgress.mat, so plots can show it before the run is done.
+init_progress(numStarts, K, varInd, periods);
 
 results = cell(numStarts, 1);
 for k = 1:numStarts
@@ -116,6 +121,7 @@ history.runObjectives = scores;
 history.runs = cellfun(@(r) struct('fvals', r.history.fvals, ...
     'normOfgrads', r.history.normOfgrads), results);
 save_result(bestResult.xFinal, varInd, data.K, periods, history);
+finish_progress(bestIndex);
 
 % Timer för hela körningen
 totalElapsed = toc(totalTimer);
@@ -130,7 +136,7 @@ fprintf('\nTotal kalmanOptimizeMain runtime: %02d:%02d:%05.2f\n', ...
 
 function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         maxIter, config, lineSearchFcn, weights, periods, runIndex, plotLive)
-
+    
     %Timer för varje startpunkt
     runTimer = tic;
 
@@ -140,6 +146,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     if ~(isfinite(f) && all(isfinite(g)))
         % A perturbed start can give an invalid objective; skip that run.
         fprintf('Run %d: the start point gives a non-finite objective; skipped.\n', runIndex);
+        save_progress(runIndex, history, x, -Inf, true);
         result = struct('xInit', x0, 'xFinal', x0, 'fFinal', -Inf, 'gFinal', g, ...
             'history', history, 'evalHist', {{}}, 'iterations', 0, 'degreeLogFile', '');
         return;
@@ -151,32 +158,53 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     iter = 1;
     stalls = 0;
 
+    extensionOpts = select_extension_opts(config);
+
     while true
         history = update_history(history, x, f, g);
+        save_progress(runIndex, history, x, f, false);
 
         xStart = x;
         % Steepest descent if requested in the config; otherwise CG and denoising.
         if strcmpi(config.searchDirection, 'SD')
             d = find_sd_direction(x, g, xLbd, strcmpi(config.lineSearch, 'polynomial'));
             [alpha, xNew, fNew, gNew, evals] = ...
-                lineSearchFcn(x, f, g, d, K, mu, varInd);
+                lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
             history.stepSizes(end + 1, 1) = alpha;
-            if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'SD'); end
+            if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'SD'); end
             print_iteration(iter, alpha, f, fNew, g, gNew, evals);
             [x, f, g] = update_step(xNew, fNew, gNew);
 
         % Normal case: CG and denoising
         else
             [d, D] = find_search_direction(x, g, xLbd, D);
-            [alpha, xNew, fNew, gNew, evals] = ...
-                lineSearchFcn(x, f, g, d, K, mu, varInd);
+
+            %Make sure the last n search direction is stored as a base B and run noisy optimization
+            [D, B] = store_direction(D, d, noisy_size);
+            if size(D, 2) < noisy_size
+                [alpha, xNew, fNew, gNew, evals] = ...
+                lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
+            else
+                [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d, K, mu, varInd, 1); 
+            end
+
+            extendedFit = []; extendedEvals = [];
+            if isfield(evals, 'fit') && ~isempty(evals.fit)
+                [extendedFit, extendedEvals] = extend_polynomial_fit( ...
+                    x, d, K, mu, varInd, evals, extensionOpts);
+            end
+
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
 
-            history.stepSizes(end + 1, 1) = alpha;
+            %Print and update history
+            history.stepSizes(end+1, 1) = alpha;
             evalHist = store_evals(evalHist, evals, noisy_size);
-            if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'CG'); end
-            [D, B] = store_direction(D, d, noisy_size);
+
+            if plotLive
+                plot_iteration(history, evals, fNew, gNew, alpha, 'CG', ...
+                            extendedEvals, extendedFit);
+            end
 
             if size(D, 2) < noisy_size
                 print_iteration(iter, alpha, f, fNew, g, gNew, evals);
@@ -189,8 +217,8 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
                              'skipping its line search.\n']);
                 else
                     [alpha, xNew, fNew, gNew, evals] = ...
-                        lineSearchFcn(x, f, g, d_prime, K, mu, varInd);
-                    if plotLive, plot_iteration(history, evals, fNew, gNew, [], 'denoise'); end
+                        lineSearchFcn(x, f, g, d_prime, K, mu, varInd, 0);
+                    if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'denoise'); end
                     degreeLog = store_degree_log(degreeLog, evals, iter, true);
                     print_iteration(iter, alpha, f, fNew, g, gNew, evals);
                     [x, f, g] = update_step(xNew, fNew, gNew);
@@ -220,6 +248,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     end
 
     history = update_history(history, x, f, g); % final point, so the plot ends at fFinal
+    save_progress(runIndex, history, x, f, true);
 
     result.xInit = x0;
     result.xFinal = x;
@@ -274,13 +303,15 @@ function lineSearchFcn = select_line_search(config)
 
     switch lower(method)
         case 'polynomial'
-            lineSearchFcn = @(x, f, g, d, K, mu, varInd) ...
-                line_search_main(x, f, g, d, K, mu, varInd, lsOpts);
+            extOpts = select_extension_opts(config);   % [] om ext_enable 0
+            lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
+                line_search_main(x, f, g, d, K, mu, varInd, lsOpts, isSimple, extOpts);
         case 'backtracking'
             if ~isempty(fieldnames(lsOpts))
                 warning('ls_ options are ignored by the backtracking line search.');
             end
-            lineSearchFcn = @line_search;
+            lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
+                line_search(x, f, g, d, K, mu, varInd);
         otherwise
             error('Unknown lineSearch in config: %s (use polynomial or backtracking)', method);
     end
@@ -296,7 +327,11 @@ end
 
 function [D, B] = store_direction(D, d, noisy_size)
 % Keeps only the noisy_size most recent search directions (one per column).
-    D = [D, d]; % adds last search direction to matrix with all previous search directions
+    if isempty(D)
+        D = d;
+    else
+        D = [D, d];
+    end
     if size(D, 2) >= noisy_size
         B = D(:, end-noisy_size+1:end);
     else
@@ -541,6 +576,69 @@ function save_result(x, varInd, K, periods, history)
     fprintf('Saved the result in %s\n', dataPath('kalmanOptimizeResult.mat'));
 end
 
+function init_progress(numStarts, K, varInd, periods)
+% Starts data/kalmanOptimizeProgress.mat for this run. plots.m reads it
+% while finished is false, so the convergence of every start point can be
+% plotted before the run is done (or after it was stopped with Ctrl+C).
+
+    p.startedAt = datestr(now, 'yyyy-mm-dd HH:MM:SS');
+    p.updatedAt = p.startedAt;
+    p.finished = false;
+    p.bestRunIndex = [];
+    p.numStarts = numStarts;
+    p.modelFile = periods.modelFile;
+    p.periods = periods;
+    p.varInd = varInd;
+    % Whole parameter vector with the start values; x of a run fills varInd
+    p.xBase = [K.thetaF ; K.Sigmav ; K.Sigmaw ; K.ax ; K.Sigma0 ; K.Ef(:)];
+    p.runs = repmat(struct('fvals', [], 'normOfgrads', [], 'x', [], 'f', NaN, ...
+                           'done', false), numStarts, 1);
+    write_progress(p);
+end
+
+function save_progress(runIndex, history, x, f, done)
+% Stores f and ||g|| per iteration and the current point of one start.
+% A failure to write never stops the optimization.
+
+    try
+        p = load(progress_file());
+        p.runs(runIndex).fvals = history.fvals;
+        p.runs(runIndex).normOfgrads = history.normOfgrads;
+        p.runs(runIndex).x = x;
+        p.runs(runIndex).f = f;
+        p.runs(runIndex).done = done;
+        p.updatedAt = datestr(now, 'yyyy-mm-dd HH:MM:SS');
+        write_progress(p);
+    catch err
+        warning('kalmanrates:ProgressNotSaved', 'Progress not saved: %s', err.message);
+    end
+end
+
+function finish_progress(bestIndex)
+    try
+        p = load(progress_file());
+        p.finished = true;
+        p.bestRunIndex = bestIndex;
+        p.updatedAt = datestr(now, 'yyyy-mm-dd HH:MM:SS');
+        write_progress(p);
+    catch err
+        warning('kalmanrates:ProgressNotSaved', 'Progress not saved: %s', err.message);
+    end
+end
+
+function write_progress(p)
+% Writes to a temporary file first, so that plots in another MATLAB never
+% reads a half-written file.
+    file = progress_file();
+    tmp = [file(1:end-4) '_tmp.mat'];
+    save(tmp, '-struct', 'p');
+    movefile(tmp, file, 'f');
+end
+
+function file = progress_file()
+    file = dataPath('kalmanOptimizeProgress.mat');
+end
+
 function [x, f, g] = update_step(xNew, fNew, gNew)
 % Take the step.
 
@@ -568,4 +666,34 @@ function history = update_history(history, x, f, g)
     history.normOftravelledDistances(end+1, 1) = norm(history.xInit - x);
     history.xs(:, end+1) = x;
     history.grads(:, end+1) = g;
+end
+
+function extensionOpts = select_extension_opts(config)
+% Keys beginning with ext_ are passed, without the prefix, to
+% extend_polynomial_fit. The pole is not a setting: it follows from the
+% 0.99 scaling in find_search_direction and denoise.
+
+    if isfield(config, 'ext_enable') && config.ext_enable == 0
+        extensionOpts = [];
+        return
+    end
+
+    extensionOpts = struct();
+    keys = fieldnames(config);
+    for i = 1:numel(keys)
+        if startsWith(keys{i}, 'ext_') && ~strcmp(keys{i}, 'ext_enable')
+            extensionOpts.(keys{i}(5:end)) = config.(keys{i});
+        end
+    end
+
+    extensionOpts.pole = 1/0.99;
+    margin = 1e-5;
+    if isfield(extensionOpts, 'limitMargin')
+        margin = extensionOpts.limitMargin;
+        extensionOpts = rmfield(extensionOpts, 'limitMargin');
+    end
+    extensionOpts.alphaLimit = extensionOpts.pole - margin;
+    if isfield(extensionOpts, 'verbose')
+        extensionOpts.verbose = extensionOpts.verbose ~= 0;
+    end
 end

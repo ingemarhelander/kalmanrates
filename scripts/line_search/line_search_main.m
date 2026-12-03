@@ -1,4 +1,4 @@
-function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, varInd, opts)
+function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, varInd, opts, isSimple, extOpts)
 % line_search_main - Linjesökning med ML-polynom längs d.
 %
 % Samma in- och utdata som line_search.m (plus opts), så att
@@ -46,19 +46,19 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %            k (punktnummer), t = alpha/alphaMax, F, St (dF/dt), alphaMax,
 %            q (vald grad), tHat (polynomets max i t)
 %
-% opts (valfri, ls_-raderna i kalmanOptimizeMain.config):
+% opts (valfri, ls_-raderna i kalmanOptimizeMain.config). 
 %   maxMethod ('grid') hur polynomets maximum hittas. grid: find_step_length
 %                     (stega med h, mittpunkten i steget där p' byter tecken).
 %                     newton: find_step_length_newton (p' i nGrid punkter,
 %                     sedan Newton-Raphson på p' = 0).
 %   h         (1e-3)  steg längs polynomet i find_step_length, relativt alphaMax
 %   nGrid     (50)    antal punkter för newton (används inte av grid)
-%   dMin      (1e-2)  avstånd relativt alphaMax som räknas som samma punkt
+%   dMin      (5e-8)  avstånd relativt alphaMax som räknas som samma punkt
 %   c         (0.05)  lutningen räknas som liten när |S| <= c*|S0|
-%   maxEvals  (20)    högsta antal kalmanObj-körningar
+%   maxEvals  (25)    högsta antal kalmanObj-körningar
 %   minEvals  (1)     stoppet på liten lutning gäller först efter så många
 %                     punkter. 1 påverkar ingenting (gäller direkt).
-%   alphaMin  (0.1)   kortaste första steg
+%   alphaMin  (1e-10) kortaste första steg
 %   showDegree (0)    1: skriv gradvalet under varje tabellrad (LR för varje
 %                     prövat steg q -> q+1 eller q -> q+2, sigmaF och sigmaG
 %                     före och efter)
@@ -69,10 +69,22 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %                     hela sökningen.
 %   verbose   (0)     0: ingen utskrift (kalmanOptimizeMain skriver en rad per
 %                     iteration). 1: tabellen och sammanfattningen nedan.
+%   maxLineSearch (5) högsta antal punkter, inklusive startpunkten, för
+%                     den enklare sökvägen (isSimple = 1).
+
+    
 
     if nargin < 8 || isempty(opts)
         opts = struct();
     end
+
+    if nargin < 9 || isempty(isSimple)
+        isSimple = 0;
+    end
+    if nargin < 10
+        extOpts = [];            % tom: ingen extension
+    end
+
     opts = default_opts(opts);
 
     evals.X = x;  evals.F = f;  evals.G = g;
@@ -104,6 +116,11 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 
     for k = 1:nLoop
         % De förvalda punkterna mäts först, sedan bestämmer polynomet
+        if (isSimple==1) && (numel(alphas) >= opts.maxLineSearch) % Observera att alphas innehåller startpunkten, så maxLineSearch = 10 ger 9 utvärderingar
+            evals.reason = sprintf('numel(alphas) = %d', opts.maxLineSearch);
+            stop = true;
+            break
+        end
         if ~isempty(pending)
             alphaNew = pending(1);
             pending(1) = [];
@@ -148,7 +165,7 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         inFit = ok;
         t = alphas(inFit)/alphaMax;
         St = alphaMax*(evals.G(:, inFit)'*d);    % lutning dF/dt
-        [q, fit, info] = select_poly_degree(t, evals.F(inFit), St);
+        [q, fit, info] = select_poly_degree(t, evals.F(inFit), St, struct('pole', (1/0.99)/alphaMax));
         evals.fit{end+1} = fit;
         evals.fitInfo{end+1} = info;
         evals.fitAlpha{end+1} = t;
@@ -177,37 +194,48 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         reason = stop_reason(k, alphas, evals, iBest, alphaHat, alphaMax, d, S0, opts);
         if ~isempty(reason)
             evals.reason = reason;
-            print_rest(v, q, [], 'stopp', degreeLine);
+            print_rest(v, q, [], ['stopp', fit_note(fit)], degreeLine);
             stop = true;
             break
         end
         alphaNew = alphaHat;
-        print_rest(v, q, alphaNew, 'polynomets max', degreeLine);
+        print_rest(v, q, alphaNew, ['polynomets max', fit_note(fit)], degreeLine);
     end
     if ~stop
         evals.reason = sprintf('maxEvals = %d punkter utvärderade', opts.maxEvals);
     end
     evals.A = alphas;
 
-    % Returnera den giltiga punkt som har störst uppmätt F. Startpunkten är
-    % med, så utan förbättring returneras den.
+    % Ta bort ogiltiga punkter (NaN/Inf) ur evals. Loopen behövde dem för
+    % att krympa alphaMax, men extension och denoise klarar inte NaN.
     ok = find(valid_points(evals));
-    [~, i] = max(evals.F(ok));
-    j = ok(i);
-    alpha = alphas(j);
+    nInvalid = numel(alphas) - numel(ok);
+    evals.X = evals.X(:, ok);  evals.F = evals.F(ok);  evals.G = evals.G(:, ok);
+    evals.A = evals.A(ok);  evals.Q = evals.Q(ok);  evals.AHat = evals.AHat(ok);
+    evals.nr = ok - 1;           % radnummer i tabellen (0 = startpunkten)
+
+    % Extension: mät fler punkter mot polen och anpassa om. Resultatet
+    % (evals.fit{end} är den utökade anpassningen) ingår i det som returneras.
+    % evals.base sparar linjesökningen utan extension, för plottning.
+    % Extensionens punkter skrivs som vanliga rader i samma tabell och
+    % numreras vidare efter linjesökningens.
+    if ~isempty(extOpts) && ~isempty(evals.fit)
+        base = evals;
+        extOpts.table = struct('show', v, 'f0', f, 'firstNr', numel(alphas));
+        [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
+        evals.base = base;
+    end
+
+    % Returnera punkten med störst uppmätt F bland alla (nu giltiga) punkter.
+    % Startpunkten är med, så utan förbättring returneras den.
+    [~, j] = max(evals.F);
+    alpha = evals.A(j);
     xNew = evals.X(:, j);
     fNew = evals.F(j);
     gNew = evals.G(:, j);
-    nInvalid = numel(alphas) - numel(ok);
-
-    % Ta bort ogiltiga punkter (NaN/Inf) ur evals innan den lämnas
-    % ut. Loopen behövde dem för att krympa alphaMax, men denoise använder
-    % evals och klarar inte NaN.
-    evals.X = evals.X(:, ok);  evals.F = evals.F(ok);  evals.G = evals.G(:, ok);
-    evals.A = evals.A(ok);  evals.Q = evals.Q(ok);  evals.AHat = evals.AHat(ok);
 
     % Sammanfattning: varför sökningen stoppade och vilken punkt som valdes
-    n = numel(alphas) - 1;
+    n = numel(evals.A) - 1 + nInvalid;
     if n == 1
         word = 'utvärdering';
     else
@@ -218,12 +246,16 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         invalidNote = sprintf(', %d ogiltiga', nInvalid);
     end
     if alpha > 0
-        chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', j - 1, alpha, fNew - f);
+        chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', evals.nr(j), alpha, fNew - f);
     else
         chosen = 'valt startpunkten (ingen förbättring)';
     end
     if v
-        fprintf('  Stopp efter %d %s%s: %s\n  -> %s\n', n, word, invalidNote, evals.reason, chosen);
+        fprintf('  Stopp efter %d %s%s: %s\n', n, word, invalidNote, evals.reason);
+        if isfield(evals, 'extensionReason')
+            fprintf('  Utökningen stoppade: %s\n', evals.extensionReason);
+        end
+        fprintf('  -> %s\n', chosen);
     end
 end
 
@@ -291,6 +323,16 @@ function print_rest(v, q, alphaNext, why, degreeLine)
     end
 end
 
+function s = fit_note(fit)
+% Markering i kolumnen "varför" när det valda polynomet är osäkert.
+    s = '';
+    if isfield(fit, 'illConditioned') && fit.illConditioned
+        s = ' (polynomet dåligt bestämt)';
+    elseif isfield(fit, 'converged') && ~fit.converged
+        s = ' (polynomet ej konvergerat)';
+    end
+end
+
 function ok = valid_points(evals)
 % Punkter som får användas: ändliga F och G.
     ok = isfinite(evals.F) & all(isfinite(evals.G), 1);
@@ -299,9 +341,11 @@ end
 function opts = default_opts(opts)
 % Fyller i standardvärden. Okända fält ger fel, så att ett felstavat eller
 % gammalt namn i config-filen inte ignoreras tyst.
-    def = struct('h', 1e-3, 'dMin', 1e-2, 'c', 0.05, 'maxEvals', 20, ...
-                 'alphaMin', 0.1, 'minEvals', 1, 'showDegree', 0, 'saveFits', 0, ...
-                 'shrinkAlphaMax', 1, 'verbose', 0, 'maxMethod', 'grid', 'nGrid', 50);
+    % Samma värden som ls_-raderna i kalmanOptimizeMain.config
+    def = struct('h', 1e-3, 'dMin', 5e-8, 'c', 0.05, 'maxEvals', 25, ...
+                 'alphaMin', 1e-10, 'minEvals', 1, 'showDegree', 0, 'saveFits', 0, ...
+                 'shrinkAlphaMax', 1, 'verbose', 0, 'maxMethod', 'grid', 'nGrid', 50, ...
+                 'maxLineSearch', 5);
     unknown = setdiff(fieldnames(opts), fieldnames(def));
     if ~isempty(unknown)
         error('Okänd parameter för linjesökningen: %s', strjoin(unknown, ', '));
