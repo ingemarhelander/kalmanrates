@@ -20,7 +20,7 @@ R = load(dataPath(resultFile));
 burnIn = 20;   % första dagarna räknas inte (filtret ställer in sig)
 
 periodNames = {'optimering', 'out-of-sample'};
-idxOpt = selectDays(times, R.periods.optimizeStart, R.periods.optimizeEnd);
+idxOpt = selectDays(times, R.periods.insampleStart, R.periods.insampleEnd);
 if isempty(R.periods.outOfSampleStart)
     idxAll = idxOpt;
 else

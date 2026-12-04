@@ -6,7 +6,7 @@ function result = evaluateOutOfSample(K, times, x, varInd, periods)
 %   K          the whole model (all days) holding the start parameters.
 %   times      datenum per observation in K.
 %   x, varInd  the optimized parameters, as passed to kalmanObj.
-%   periods    from experimentPeriods (optimizeStart/optimizeEnd,
+%   periods    from experimentPeriods (insampleStart/insampleEnd,
 %              outOfSampleStart/outOfSampleEnd).
 %
 %   The filter is run from the first optimization day to the last
@@ -19,7 +19,7 @@ function result = evaluateOutOfSample(K, times, x, varInd, periods)
 %
 %   The mu penalty is not included, so the values are pure log likelihoods.
 
-optimizeIdx = selectDays(times, periods.optimizeStart, periods.optimizeEnd);
+optimizeIdx = selectDays(times, periods.insampleStart, periods.insampleEnd);
 outOfSampleIdx = selectDays(times, periods.outOfSampleStart, periods.outOfSampleEnd);
 if outOfSampleIdx(1) <= optimizeIdx(end)
   error('kalmanrates:InvalidPeriods', 'The out-of-sample period must come after the optimization period.');
