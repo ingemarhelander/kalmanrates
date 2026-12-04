@@ -219,16 +219,15 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     % evals.base sparar linjesökningen utan extension, för plottning.
     % Extensionens punkter skrivs som vanliga rader i samma tabell och
     % numreras vidare efter linjesökningens.
-    if ~isempty(extOpts) && ~isempty(evals.fit)
-        why = extension_skip_reason(evals, d, S0, opts.c);
-        if isempty(why)
-            base = evals;
-            extOpts.table = struct('show', v, 'f0', f, 'firstNr', numel(alphas));
-            [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
-            evals.base = base;
-        else
-            evals.extensionReason = ['Ingen utökning: ', why, '.'];
-        end
+    % Inte i den enkla sökningen (isSimple = 1): det är CG-sökningen i
+    % brusfasen, vars steg aldrig tas (bara punkterna går till denoise via
+    % evalHist), och den ska hålla sig till ls_maxLineSearch punkter.
+    if ~isempty(extOpts) && ~isempty(evals.fit) && isSimple ~= 1
+        % Körs alltid, även när en punkt till höger om den bästa är sämre.
+        base = evals;
+        extOpts.table = struct('show', v, 'f0', f, 'firstNr', numel(alphas));
+        [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
+        evals.base = base;
     end
 
     % Returnera punkten med störst uppmätt F bland alla (nu giltiga) punkter.
@@ -329,21 +328,6 @@ function print_rest(v, q, alphaNext, why, degreeLine)
     fprintf('  %4s  %-9s  %s\n', qStr, nextStr, why);
     if nargin >= 5
         fprintf('%s', degreeLine);
-    end
-end
-
-function why = extension_skip_reason(evals, d, S0, c)
-% Utökningen mot variansgränsen körs bara när toppen kan ligga bortom
-% linjesökningens punkter: den bästa punkten är den längst till höger och
-% lutningen där är inte liten (samma gräns c*|S0| som stoppkriteriet).
-% Tomt why: kör utökningen.
-    why = '';
-    [~, j] = max(evals.F);
-    sBest = evals.G(:, j)'*d;
-    if evals.A(j) < max(evals.A)
-        why = sprintf('en uppmätt punkt till höger om bästa punkten alpha = %.3g är sämre', evals.A(j));
-    elseif sBest <= c*abs(S0)
-        why = sprintf('lutningen i bästa punkten alpha = %.3g är <= %.2g*|dF/dalpha(0)|', evals.A(j), c);
     end
 end
 

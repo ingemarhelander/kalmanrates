@@ -41,6 +41,18 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
     nCol    = 6;
     cAlpha  = 1/0.99;                     % polen, samma som i kalmanOptimizeMain
 
+    % Utökningen görs i line_search_main: då innehåller evals alla punkter
+    % och evals.base sökningen utan utökningen.
+    if isempty(extendedEvals) && isfield(evals, 'base')
+        extendedEvals = evals;
+        extendedFit   = evals.fit{end};
+        evals         = evals.base;
+    end
+    skipReason = '';
+    if isempty(extendedEvals) && isfield(evals, 'extensionReason')
+        skipReason = evals.extensionReason;    % "Ingen utökning: ..."
+    end
+
     if ~isfield(evals, 'fit'),    evals.fit = {};    end
     if ~isfield(evals, 'reason'), evals.reason = ''; end
 
@@ -183,6 +195,8 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
             info{end+1} = 'Stopporsak (utvidgning):';
             info{end+1} = extendedEvals.extensionReason;
         end
+    elseif ~isempty(skipReason)
+        info{end+1} = skipReason;
     else
         info{end+1} = 'Ingen utvidgning';
     end

@@ -2,17 +2,16 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
     x, d, K, mu, varInd, evals, opts)
 % Utökning av linjesökningen mot variansgränsen (polen vid alpha = pole).
 %
-% Anropas av line_search_main bara när toppen ligger bortom linjesökningens
-% punkter: den bästa punkten är den längst till höger och lutningen där är
-% inte liten (se line_search_main). Punkterna ingår i det som returneras,
-% så den bästa av dem kan bli det valda steget.
+% Anropas av line_search_main efter varje sökning med polynom (om ext_enable
+% inte är 0), även när den bästa punkten inte är den längst till höger.
+% Punkterna ingår i det som returneras, så den bästa av dem kan bli det
+% valda steget.
 %
-%   Start: från den bästa punkten om den ligger vid eller bortom startAlpha,
-%          annars mäts startAlpha först.
+%   Start: startAlpha mäts alltid först (om den inte redan finns), oavsett
+%          var linjesökningens bästa punkt ligger.
 %   Steg:  jämnt i s = -log(1 - alpha/pole), tätare mot polen.
-%   Stopp: när den uppmätta lutningen i senaste punkten är <= 0 (maximum
-%          passerat och inringat), när inget steg återstår före polen,
-%          eller efter maxEvals punkter.
+%   Stopp: när polynomets dF/dalpha <= -derivativeThreshold, när inget
+%          steg återstår före alphaLimit, eller efter maxEvals punkter.
 
     if nargin < 7 || isempty(opts)
         opts = struct();
@@ -54,21 +53,13 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         extendedEvals.nr = NaN(size(extendedEvals.A));
     end
 
-    % Bästa punkten från linjesökningen
-    [~, jBest] = max(extendedEvals.F);
-    alphaBest = extendedEvals.A(jBest);
-
-    % Återanvänd startpunkten om den redan finns.
+    % Återanvänd startpunkten om den redan finns. Annars mäts startAlpha
+    % alltid först, även om linjesökningens bästa punkt ligger längre ut,
+    % så att utökningens punkter hamnar på samma s-värden i varje iteration.
     existing = find(abs(extendedEvals.A - alphaStart) <= ...
                     opts.duplicateTol, 1);
 
-    if alphaBest >= alphaStart
-        % Bästa punkten ligger redan vid eller bortom startAlpha: fortsätt
-        % därifrån mot polen i stället för att mäta startAlpha (som ligger
-        % till vänster om den bästa punkten och inte kan vara bättre).
-        alphaCurrent = alphaBest;
-        say(opts, '  Extension: startar från bästa punkten alpha = %.6f\n', alphaCurrent);
-    elseif ~isempty(existing)
+    if ~isempty(existing)
         alphaCurrent = extendedEvals.A(existing);
         say(opts, '  Extension: alpha = %.6f finns redan.\n', alphaCurrent);
     else
@@ -109,18 +100,18 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
 
     while nNewEvals < opts.maxEvals
 
-        % Uppmätt lutning i senaste punkten. <= 0: maximum är passerat och
-        % ligger mellan den här punkten och den förra.
-        iCur = find(abs(extendedEvals.A - alphaCurrent) <= opts.duplicateTol, 1, 'last');
-        slope = extendedEvals.G(:, iCur)'*d;
+        % Polynomets lutning i senaste punkten (inte den uppmätta). Stopp
+        % först när den når -derivativeThreshold, alltså i praktiken nära
+        % polen: utökningen fortsätter förbi toppen, för stabilitet.
+        tCurrent = alphaCurrent / alphaMax;
+        derivative = poly_slope(extendedFit, tCurrent) / alphaMax;
 
         say(opts, '  Extension: alpha = %.6f, dF/dalpha = %+.6e\n', ...
-            alphaCurrent, slope);
+            alphaCurrent, derivative);
 
-        if slope <= 0
+        if derivative <= -opts.derivativeThreshold
             stopReason = sprintf( ...
-                'lutningen är %+.3e <= 0 vid alpha = %.4g, maximum passerat.', ...
-                slope, alphaCurrent);
+                'dF/dalpha nådde -%.3e.', opts.derivativeThreshold);
             break
         end
 
@@ -299,6 +290,7 @@ function opts = default_extension_opts(opts)
         'slopeFloor', 1e-8, ...
         'minStep', 1e-9, ...
         'maxStep', 0.05, ...
+        'derivativeThreshold', 1e6, ...
         'maxEvals', 50, ...
         'pole', 1/0.99, ...
         'verbose', false, ...
