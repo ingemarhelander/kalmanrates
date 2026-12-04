@@ -211,16 +211,17 @@ classdef testLineSearchMain < matlab.unittest.TestCase
             testCase.verifyEqual(evals.A(2), 0.1);  % 100/2000 < alphaMin
         end
 
-        function nonAscentDirectionEvaluatesNothing(testCase)
-            % dF/dalpha(0) < 0: ingen Kalman-körning, startpunkten returneras.
+        function nonAscentDirectionStillSearches(testCase)
+            % dF/dalpha(0) < 0: sökningen körs ändå och returnerar den
+            % minst dåliga nya punkten, inte startpunkten.
             K = objective(0.05, 0.1);
             [f0, g0] = K([0; 0]);
-            [alpha, xNew, fNew, ~, evals] = runQuiet([0; 0], f0, g0, -[2; 0.5], K);
-            testCase.verifyEqual(alpha, 0);
-            testCase.verifyEqual(xNew, [0; 0]);
-            testCase.verifyEqual(fNew, f0);
-            testCase.verifyEqual(numel(evals.A), 1);
-            testCase.verifyTrue(contains(evals.reason, 'uppåtriktning'), evals.reason);
+            d = -[2; 0.5];
+            [alpha, xNew, fNew, ~, evals] = runQuiet([0; 0], f0, g0, d, K);
+            testCase.verifyGreaterThan(numel(evals.A), 1);
+            testCase.verifyGreaterThan(alpha, 0);
+            testCase.verifyEqual(xNew, alpha*d, 'AbsTol', 1e-15);
+            testCase.verifyEqual(fNew, max(evals.F(2:end)));
         end
 
         function measuredWorseProposalStops(testCase)
