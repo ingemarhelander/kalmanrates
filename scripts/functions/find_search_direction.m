@@ -19,19 +19,19 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
         %fprintf('[find_search_direction]Performing Gram-Schmidt against %d previous direction(s)...\n', size(D, 2));
         U = orth(D);
         d = d - U * (U' * d);
-        
-        % Orthogonalisation check
-        orth_error = max(abs(U' * d));
-        %fprintf('[find_search_direction] [CHECK] Max orthogonalisation error (U''*d): %.3e\n', orth_error);
-        if orth_error > 1e-6
-            messages{end+1} = 'orthogonalization failed';
-        end
 
         % Normalising new search direction
         norm_d = norm(d);
         if norm_d > 1e-10 * norm(g)
             d = d / norm_d;
            
+            % Orthogonalisation check
+            orth_error = norm(U' * d, inf);
+            %fprintf('[find_search_direction] [CHECK] Max orthogonalisation error (U''*d): %.3e\n', orth_error);
+            if orth_error > 1e-6
+                messages{end+1} = 'orthogonalization failed';
+            end
+
             % Normaliseing check
             final_norm = norm(d);
             %fprintf('[find_search_direction] [CHECK] Final norm after normalisation: %.6f (should be 1.0)\n', final_norm);
