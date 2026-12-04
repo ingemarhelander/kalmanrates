@@ -183,8 +183,6 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     iter = 1;
     stalls = 0;
 
-    extensionOpts = select_extension_opts(config);
-
     while true
         history = update_history(history, x, f, g);
         save_progress(runIndex, history, x, f, false);
@@ -214,12 +212,8 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
                 [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d, K, mu, varInd, 1); 
             end
 
-            extendedFit = []; extendedEvals = [];
-            if isfield(evals, 'fit') && ~isempty(evals.fit)
-                [extendedFit, extendedEvals] = extend_polynomial_fit( ...
-                    x, d, K, mu, varInd, evals, extensionOpts);
-            end
-
+            % Utökningen mot polen görs i line_search_main (ext_-raderna i
+            % config); dess punkter ingår i evals och i valet av steg.
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
 
             %Print and update history
@@ -227,8 +221,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             evalHist = store_evals(evalHist, evals, noisy_size);
 
             if plotLive
-                plot_iteration(history, evals, fNew, gNew, alpha, 'CG', ...
-                            extendedEvals, extendedFit);
+                plot_iteration(history, evals, fNew, gNew, alpha, 'CG');
             end
 
             if size(D, 2) < noisy_size

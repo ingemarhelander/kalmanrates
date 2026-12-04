@@ -2,9 +2,8 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
     x, d, K, mu, varInd, evals, opts)
 % Utökning av linjesökningen mot variansgränsen (polen vid alpha = pole).
 %
-% Anropas av line_search_main bara när toppen ligger bortom linjesökningens
-% punkter: den bästa punkten är den längst till höger och lutningen där är
-% inte liten (se line_search_main). Punkterna ingår i det som returneras,
+% Anropas av line_search_main efter varje sökning med polynom (om ext_enable
+% inte är 0), även när den bästa punkten inte är den längst till höger. Punkterna ingår i det som returneras,
 % så den bästa av dem kan bli det valda steget.
 %
 %   Start: från den bästa punkten om den ligger vid eller bortom startAlpha,
