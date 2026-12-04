@@ -25,6 +25,13 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
 
         % Normalising new search direction
         norm_d = norm(d);
+        if norm_d < 1e-10 * norm(g) && norm(g) > 0
+            messages{end+1} = 'gradient already lies in span(D); pruning directions with lowest g dot product';
+            while norm_d < 1e-10 * norm(g) && ~isempty(D)
+                [~, removeIndex] = min(D' * g);
+                D(:, removeIndex) = [];
+            end
+        end
         if norm_d > 1e-10 * norm(g)
             d = d / norm_d;
             orth_error = max(abs(U' * d));
@@ -42,10 +49,8 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
 
             %fprintf('[find_search_direction] Direction sucessfullly orthonormalised.\n');
         else
-            messages{end+1} = 'gradient already lies in span(D)';
             if norm(g) > 0
                d = g / norm(g);
-               D = [];
             end
         end
     end
