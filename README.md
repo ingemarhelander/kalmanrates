@@ -29,12 +29,11 @@ Skattning av EUR-räntekurvan (OIS) som en tillståndsmodell med Kalmanfilter. K
 ## Out-of-sample-test
 
 För en utvärdering som är out-of-sample även för modellbygget (PCA och startparametrar) styr
-`scripts/kalmanOptimizeMain.config` tre perioder. Datum skrivs `yyyy-mm-dd` och ändpunkterna ingår.
+`scripts/kalmanOptimizeMain.config` två perioder. Datum skrivs `yyyy-mm-dd` och ändpunkterna ingår.
 
 | Nycklar | Betydelse | Regel / standard |
 |---|---|---|
-| `insample_start`, `insample_end` | dagar som modellen byggs på | båda eller ingen |
-| `optimize_start`, `optimize_end` | dagar som parametrarna optimeras på | inom in-sample; standard hela in-sample |
+| `insample_start`, `insample_end` | dagar som modellen byggs på och parametrarna optimeras på | båda eller ingen |
 | `out_of_sample_start`, `out_of_sample_end` | out-of-sample-period | börjar efter `insample_end`; saknas `out_of_sample_end` används datans sista dag |
 | `start_point` | `init` (modellens startparametrar) eller `saved` (`kalmanXoptAll.mat`) | `init` med in-sample, annars `saved` |
 
@@ -47,10 +46,10 @@ kalmanOptimizeMain   % laddar samma fil, optimerar och utvärderar out-of-sample
 ```
 
 `buildKalmanModel` behöver `EUR100.mat`, `EUR.mat` och MEX-filerna. Bygg om modellen när
-in-sample eller `out_of_sample_end` ändras; optimeringsperioden kan ändras utan ombyggnad.
+in-sample eller `out_of_sample_end` ändras.
 `kalmanOptimizeMain` avbryter om modellens in-sample inte stämmer med configen eller om
 PCA:n använder dagar från out-of-sample-perioden. Parametrar för kontrakt utan noteringar under
-optimeringsdagarna optimeras inte. Kör `plotOutOfSample` efteråt för en figur över optimering och
+in-sample-dagarna optimeras inte. Kör `plotOutOfSample` efteråt för en figur över optimering och
 out-of-sample.
 
 Saknas in-sample-raderna används `kalmanDebug.mat` som tidigare, med en varning om att
@@ -74,7 +73,7 @@ crossResults = kalmanOptimizeSweep(struct('noisy_size', [1 3 10], 'mu', [1e-3 1e
 
 Funktionen visar en jämförelsetabell med objective, gradientnorm, out-of-sample-log-likelihood
 och in-sample-log-likelihood. Slutligt objective och gradientnorm hämtas från optimeringshistoriken.
-Log-likelihood-värdena hämtas från utvärderingen: in-sample avser optimeringsperioden och båda
+Log-likelihood-värdena hämtas från utvärderingen: in-sample avser in-sample-perioden och båda
 log-likelihood-värdena är utan `mu`-straffet. De visas när en out-of-sample-period är konfigurerad.
 `plots.m` visar konvergenskurvorna för bästa startpunkten per inställning samt jämförelse av
 objective och out-of-sample-log-likelihood per dag.

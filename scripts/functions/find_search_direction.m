@@ -21,16 +21,17 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
         d = d - U * (U' * d);
         
         % Orthogonalisation check
-        orth_error = max(abs(U' * d));
-        %fprintf('[find_search_direction] [CHECK] Max orthogonalisation error (U''*d): %.3e\n', orth_error);
-        if orth_error > 1e-6
-            messages{end+1} = 'orthogonalization failed';
-        end
+ 
 
         % Normalising new search direction
         norm_d = norm(d);
         if norm_d > 1e-10 * norm(g)
             d = d / norm_d;
+            orth_error = max(abs(U' * d));
+            %fprintf('[find_search_direction] [CHECK] Max orthogonalisation error (U''*d): %.3e\n', orth_error);
+            if orth_error > 1e-6
+                messages{end+1} = 'orthogonalization failed';
+            end
            
             % Normaliseing check
             final_norm = norm(d);

@@ -13,8 +13,9 @@ function testInsampleDefaults(testCase)
 p = experimentPeriods(cfg('insample_start', '2016-01-01', 'insample_end', '2018-12-31', ...
                           'out_of_sample_start', '2019-01-01', 'out_of_sample_end', '2019-03-31'));
 verifyTrue(testCase, p.hasInsample);
-verifyEqual(testCase, p.optimizeStart, datenum(2016,1,1));
-verifyEqual(testCase, p.optimizeEnd, datenum(2018,12,31));
+verifyEqual(testCase, p.insampleStart, datenum(2016,1,1));
+verifyEqual(testCase, p.insampleEnd, datenum(2018,12,31));
+verifyFalse(testCase, isfield(p, 'optimizeStart') || isfield(p, 'optimizeEnd'));
 verifyEqual(testCase, p.outOfSampleStart, datenum(2019,1,1));
 verifyEqual(testCase, p.buildEnd, datenum(2019,3,31));
 verifyEqual(testCase, p.startPoint, 'init');
@@ -32,17 +33,16 @@ verifyEmpty(testCase, p.outOfSampleStart);
 verifyEqual(testCase, p.modelFile, 'kalmanModel_2016-01-01_2018-12-31_end.mat');
 end
 
-function testOptimizeWithinInsample(testCase)
-p = experimentPeriods(cfg('insample_start', '2016-01-01', 'insample_end', '2018-12-31', ...
-                          'optimize_start', '2018-01-01', 'out_of_sample_start', '2019-01-01', ...
-                          'start_point', 'saved'));
-verifyEqual(testCase, p.optimizeStart, datenum(2018,1,1));
-verifyEqual(testCase, p.optimizeEnd, datenum(2018,12,31));
-verifyEqual(testCase, p.startPoint, 'saved');
-% The whole in-sample, end points included, is allowed.
-p = experimentPeriods(cfg('insample_start', '2016-01-01', 'insample_end', '2018-12-31', ...
-                          'optimize_start', '2016-01-01', 'optimize_end', '2018-12-31'));
-verifyEqual(testCase, [p.optimizeStart p.optimizeEnd], datenum([2016 2018], [1 12], [1 31]));
+function testOptimizeKeysAreRemoved(testCase)
+% The parameters are always optimized on the in-sample days, so the old
+% optimize_start/optimize_end rows give an error instead of being ignored.
+ins = {'insample_start', '2016-01-01', 'insample_end', '2018-12-31'};
+verifyError(testCase, @() experimentPeriods(cfg(ins{:}, 'optimize_start', '2016-01-01')), ...
+            'kalmanrates:InvalidPeriods');
+verifyError(testCase, @() experimentPeriods(cfg(ins{:}, 'optimize_end', '2018-12-31')), ...
+            'kalmanrates:InvalidPeriods');
+verifyError(testCase, @() experimentPeriods(cfg('optimize_start', '2018-01-01')), ...
+            'kalmanrates:InvalidPeriods');
 end
 
 function testStartPointDataAndResume(testCase)
@@ -54,22 +54,17 @@ verifyEqual(testCase, p.startPoint, 'resume');
 end
 
 function testWithoutInsampleWorksAsBefore(testCase)
-p = verifyWarning(testCase, @() experimentPeriods(cfg('optimize_start', '2018-01-01', ...
-        'optimize_end', '2018-12-31', 'out_of_sample_start', '2019-01-01')), 'kalmanrates:NotOutOfSample');
+p = verifyWarning(testCase, @() experimentPeriods(cfg('out_of_sample_start', '2019-01-01')), ...
+        'kalmanrates:NotOutOfSample');
 verifyFalse(testCase, p.hasInsample);
 verifyEqual(testCase, p.modelFile, '');
 verifyEqual(testCase, p.startPoint, 'saved');
-verifyEqual(testCase, p.optimizeStart, datenum(2018,1,1));
 % Without an out-of-sample period there is nothing to warn about, and
-% missing dates stay empty.
+% missing dates stay empty (all days of the old model are optimized on).
 p = verifyWarningFree(testCase, @() experimentPeriods(struct()));
-verifyEmpty(testCase, p.optimizeStart);
-verifyEmpty(testCase, p.optimizeEnd);
+verifyEmpty(testCase, p.insampleStart);
+verifyEmpty(testCase, p.insampleEnd);
 verifyEmpty(testCase, p.outOfSampleStart);
-% Without in-sample the out-of-sample period may overlap the optimization
-% period (evaluateOutOfSample then stops with an error).
-verifyWarning(testCase, @() experimentPeriods(cfg('optimize_start', '2018-01-01', ...
-        'out_of_sample_start', '2017-01-01')), 'kalmanrates:NotOutOfSample');
 end
 
 %% Broken rules
@@ -80,18 +75,14 @@ bad = {
     {'insample_start', '2016-01-01'}                          % end missing
     {'insample_end', '2018-12-31'}                            % start missing
     {'insample_start', '2018-01-01', 'insample_end', '2017-12-31'}
-    [ins, {'optimize_start', '2015-12-31'}]                   % before in-sample
-    [ins, {'optimize_end', '2019-01-01'}]                     % after in-sample
-    [ins, {'optimize_start', '2018-06-01', 'optimize_end', '2018-01-01'}]
     [ins, {'out_of_sample_start', '2018-12-31'}]              % out-of-sample in in-sample
     [ins, {'out_of_sample_start', '2018-06-01'}]
     [ins, {'out_of_sample_start', '2019-02-01', 'out_of_sample_end', '2019-01-31'}]
     [ins, {'out_of_sample_end', '2019-03-31'}]                % no out_of_sample_start
     [ins, {'start_point', 'xyz'}]
     [ins, {'insample_start', '2016/01/01'}]                   % date format
-    [ins, {'optimize_start', '2018-02-30'}]                   % no such day
-    [ins, {'optimize_end', 20181231}]                         % number, not date
-    {'optimize_start', '2018-06-01', 'optimize_end', '2018-01-01'}  % without in-sample
+    [ins, {'out_of_sample_start', '2019-02-30'}]              % no such day
+    [ins, {'out_of_sample_start', 20190101}]                  % number, not date
     [ins, {'train_start', '2018-01-01'}]                      % old key names
     [ins, {'test_start', '2019-01-01'}]
 };
