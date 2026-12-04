@@ -44,7 +44,7 @@ varianserna i startpunkten blir så små.
 ## 2. Startpunkten `data`, parameter för parameter
 
 Allt som räknas fram från data räknas **bara på optimeringsdagarna**
-(`optimize_start` till `optimize_end`). Inget från out-of-sample-perioden
+(`insample_start` till `insample_end`). Inget från out-of-sample-perioden
 används, så utvärderingen förblir out-of-sample. Värdena följer datans egen
 skala och fungerar därför oavsett i vilken enhet kurserna är angivna.
 

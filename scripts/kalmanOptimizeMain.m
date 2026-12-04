@@ -478,7 +478,7 @@ function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config)
 
     [K, times, ricAll, KI] = loadKalmanModel(periods.modelFile);
     check_model_periods(KI, periods);
-    optimizeIdx = selectDays(times, periods.optimizeStart, periods.optimizeEnd);
+    optimizeIdx = selectDays(times, periods.insampleStart, periods.insampleEnd);
     resume = [];
 
     % Index ranges of each parameter block in the full parameter vector

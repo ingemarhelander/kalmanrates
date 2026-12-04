@@ -20,12 +20,12 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
         U = orth(D);
         d = d - U * (U' * d);
 
+
         % Normalising new search direction
         norm_d = norm(d);
         if norm_d > 1e-10 * norm(g)
             d = d / norm_d;
-           
-            % Orthogonalisation check
+            % Check orthogonality after normalization to avoid scale effects.
             orth_error = norm(U' * d, inf);
             %fprintf('[find_search_direction] [CHECK] Max orthogonalisation error (U''*d): %.3e\n', orth_error);
             if orth_error > 1e-6
