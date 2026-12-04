@@ -1,6 +1,8 @@
-function [d, D] = find_search_direction(x, g, xLbd, D)
+function [d, D] = find_search_direction(x, g, xLbd, D, minCos)
 % find_search-direction Computes an orthonormalised search direction 
 % using a modified conjugate gradient / Gram-Schmidt approach.
+% minCos (optional, default 1e-7; cg_min_cos_angle in the config): smallest
+% allowed cos(angle) between d and g, see the ascent check below.
 
     %Initial direction
     d = g;
@@ -52,12 +54,29 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
 
     % --- Bound checks ---
     
-    % Check ascent direction
-    ascent_check = g' * d;
-    if ascent_check <= 0
-        messages{end+1} = sprintf( ...
-            'direction is not ascent: g''*d=%+.3e, norm(g)=%.3e, norm(d)=%.3e', ...
-            ascent_check, norm(g), norm(d));
+    % Ascent direction, as in denoise: if the cosine of the angle between d
+    % and g is below minCos, rotate d towards g in the plane spanned by d
+    % and g, just far enough that the cosine is exactly minCos (the first
+    % such direction on the convex combinations from d to g/||g||,
+    % normalized). After Gram-Schmidt g'*d >= 0 in exact arithmetic, so
+    % g'*d < 0 means d is rounding noise.
+    if nargin < 5 || isempty(minCos)
+        minCos = 1e-7;
+    end
+    if any(g)
+        gHat = g / norm(g);
+        cosAngle = gHat' * d;
+        if cosAngle < minCos
+            messages{end+1} = sprintf( ...
+                'direction is not ascent enough (cos angle to g = %+.3e); rotated towards g to cos = %.1e', ...
+                cosAngle, minCos);
+            p = d - cosAngle * gHat;       % part of d orthogonal to g
+            if norm(p) > 0
+                d = minCos * gHat + sqrt(1 - minCos^2) * p / norm(p);
+            else
+                d = gHat;                  % d = -gHat: no plane, use g
+            end
+        end
     end
 
     % Largest step length (along d) before each variable hits its lower bound
