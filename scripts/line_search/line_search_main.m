@@ -219,7 +219,10 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     % evals.base sparar linjesökningen utan extension, för plottning.
     % Extensionens punkter skrivs som vanliga rader i samma tabell och
     % numreras vidare efter linjesökningens.
-    if ~isempty(extOpts) && ~isempty(evals.fit)
+    % Inte i den enkla sökningen (isSimple = 1): det är CG-sökningen i
+    % brusfasen, vars steg aldrig tas (bara punkterna går till denoise via
+    % evalHist), och den ska hålla sig till ls_maxLineSearch punkter.
+    if ~isempty(extOpts) && ~isempty(evals.fit) && isSimple ~= 1
         % Körs alltid, även när en punkt till höger om den bästa är sämre.
         base = evals;
         extOpts.table = struct('show', v, 'f0', f, 'firstNr', numel(alphas));

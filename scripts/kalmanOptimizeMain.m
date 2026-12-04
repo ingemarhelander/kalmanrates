@@ -213,7 +213,8 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             end
 
             % Utökningen mot polen görs i line_search_main (ext_-raderna i
-            % config); dess punkter ingår i evals och i valet av steg.
+            % config), utom i den enkla sökningen (isSimple = 1). När D är
+            % full tas CG-steget inte: punkterna går bara till denoise.
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
 
             %Print and update history
