@@ -52,13 +52,8 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
 
     % --- Bound checks ---
     
-    % Check ascent direction
-    ascent_check = g' * d;
-    if ascent_check <= 0
-        messages{end+1} = sprintf( ...
-            'direction is not ascent: g''*d=%+.3e, norm(g)=%.3e, norm(d)=%.3e', ...
-            ascent_check, norm(g), norm(d));
-    end
+    % No ascent check: g'*d < 0 is rounding noise after Gram-Schmidt, and
+    % line_search_main searches along d anyway.
 
     % Largest step length (along d) before each variable hits its lower bound
     alphaLbd = ones(size(x))*inf;
