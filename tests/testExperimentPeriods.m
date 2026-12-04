@@ -45,6 +45,14 @@ p = experimentPeriods(cfg('insample_start', '2016-01-01', 'insample_end', '2018-
 verifyEqual(testCase, [p.optimizeStart p.optimizeEnd], datenum([2016 2018], [1 12], [1 31]));
 end
 
+function testStartPointDataAndResume(testCase)
+ins = {'insample_start', '2016-01-01', 'insample_end', '2018-12-31'};
+p = experimentPeriods(cfg(ins{:}, 'start_point', 'data'));
+verifyEqual(testCase, p.startPoint, 'data');
+p = experimentPeriods(cfg(ins{:}, 'start_point', ' Resume '));
+verifyEqual(testCase, p.startPoint, 'resume');
+end
+
 function testWithoutInsampleWorksAsBefore(testCase)
 p = verifyWarning(testCase, @() experimentPeriods(cfg('optimize_start', '2018-01-01', ...
         'optimize_end', '2018-12-31', 'out_of_sample_start', '2019-01-01')), 'kalmanrates:NotOutOfSample');
