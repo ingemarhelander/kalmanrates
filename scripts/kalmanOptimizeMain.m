@@ -492,7 +492,7 @@ end
 
 %% Help function given by Jörgen.
 
-function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config, preFiltration)
+function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, preFiltration)
 % Loads the model for the periods, sets the starting point, selects which
 % variables to optimize and builds the lower bounds for them. K holds the
 % optimization days; data holds the whole model for the out-of-sample
