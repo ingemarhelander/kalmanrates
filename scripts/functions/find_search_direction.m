@@ -28,8 +28,11 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
         if norm_d < 1e-10 * norm(g) && norm(g) > 0
             messages{end+1} = 'gradient already lies in span(D); pruning directions with lowest g dot product';
             while norm_d < 1e-10 * norm(g) && ~isempty(D)
-                [~, removeIndex] = min(D' * g);
+                [~, removeIndex] = min(abs(D' * g));
                 D(:, removeIndex) = [];
+                U = orth(D);
+                d = g - U * (U' * g);
+                norm_d = norm(d);
             end
         end
         if norm_d > 1e-10 * norm(g)
