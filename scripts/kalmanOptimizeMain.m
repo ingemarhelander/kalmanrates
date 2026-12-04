@@ -204,9 +204,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
 
         % Normal case: CG and denoising
         else
-            cgMinCos = [];
-            if isfield(config, 'cg_min_cos_angle'), cgMinCos = config.cg_min_cos_angle; end
-            [d, D] = find_search_direction(x, g, xLbd, D, cgMinCos);
+            [d, D] = find_search_direction(x, g, xLbd, D);
 
             %Make sure the last n search direction is stored as a base B and run noisy optimization
             [D, B] = store_direction(D, d, noisy_size);
