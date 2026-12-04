@@ -47,7 +47,7 @@ noisy_size = config.noisy_size; % Dimension of noisy subspace
 plotLive = isfield(config, 'plot_live') && config.plot_live ~= 0;
 periods = experimentPeriods(config); % In-sample, optimization and out-of-sample periods
 
-[K, varInd, xLbd, x, data] = setup_problem(periods, preFiltration);
+[K, varInd, xLbd, x, data, resume] = setup_problem(periods, preFiltration);
 lineSearchFcn = select_line_search(config); % Line search method and its options
 
 % Multistart settings; missing rows give a single run from the usual start.
@@ -466,7 +466,7 @@ end
 
 %% Help function given by Jörgen.
 
-function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config, preFiltration)
+function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, preFiltration)
 % Loads the model for the periods, sets the starting point, selects which
 % variables to optimize and builds the lower bounds for them. K holds the
 % optimization days; data holds the whole model for the out-of-sample
