@@ -64,7 +64,12 @@ function d_prime = denoise(x, f, g, B, evalHist, noisy_size, K, mu, varInd, xLbd
         d_prime = zeros(size(q));
         return;
     end
-    d_prime = q / qNorm;
+    Q = (Q + Q')/2;
+    eigenvalueFloor = 1e-10 * max(norm(Q, 2), eps);
+    regularization = max(0, eigenvalueFloor - min(eig(Q)));
+    Qregularized = Q + regularization * eye(size(Q));
+    d_prime = Qregularized \ q;
+    d_prime = d_prime / norm(d_prime);
 
     % Ascent direction: if the cosine of the angle between d_prime and g is
     % below minCos, rotate d_prime towards g in the plane spanned by d_prime

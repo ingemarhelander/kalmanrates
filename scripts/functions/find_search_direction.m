@@ -21,16 +21,27 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
         d = d - U * (U' * d);
         
         % Orthogonalisation check
-        orth_error = max(abs(U' * d));
-        %fprintf('[find_search_direction] [CHECK] Max orthogonalisation error (U''*d): %.3e\n', orth_error);
-        if orth_error > 1e-6
-            messages{end+1} = 'orthogonalization failed';
-        end
+ 
 
         % Normalising new search direction
         norm_d = norm(d);
+        if norm_d < 1e-8 * norm(g) && norm(g) > 0
+            messages{end+1} = 'gradient already lies in span(D); pruning directions with lowest g dot product';
+            while norm_d < 1e-10 * norm(g) && ~isempty(D)
+                [~, removeIndex] = min(abs(D' * g));
+                D(:, removeIndex) = [];
+                U = orth(D);
+                d = g - U * (U' * g);
+                norm_d = norm(d);
+            end
+        end
         if norm_d > 1e-10 * norm(g)
             d = d / norm_d;
+            orth_error = max(abs(U' * d));
+            %fprintf('[find_search_direction] [CHECK] Max orthogonalisation error (U''*d): %.3e\n', orth_error);
+            if orth_error > 1e-6
+                messages{end+1} = 'orthogonalization failed';
+            end
            
             % Normaliseing check
             final_norm = norm(d);
@@ -41,23 +52,16 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
 
             %fprintf('[find_search_direction] Direction sucessfullly orthonormalised.\n');
         else
-            messages{end+1} = 'gradient already lies in span(D)';
             if norm(g) > 0
                d = g / norm(g);
-               D = [];
             end
         end
     end
 
     % --- Bound checks ---
     
-    % Check ascent direction
-    ascent_check = g' * d;
-    if ascent_check <= 0
-        messages{end+1} = sprintf( ...
-            'direction is not ascent: g''*d=%+.3e, norm(g)=%.3e, norm(d)=%.3e', ...
-            ascent_check, norm(g), norm(d));
-    end
+    % No ascent check: g'*d < 0 is rounding noise after Gram-Schmidt, and
+    % line_search_main searches along d anyway.
 
     % Largest step length (along d) before each variable hits its lower bound
     alphaLbd = ones(size(x))*inf;

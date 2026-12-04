@@ -85,7 +85,7 @@ fprintf('Ritar marknad mot modell (kör Kalmanfiltret över alla dagar, tar en s
 
 %% Market vs model per day
 [K, times, ricAll] = loadKalmanModel(R.modelFile);
-optIdx = selectDays(times, R.periods.optimizeStart, R.periods.optimizeEnd);
+optIdx = selectDays(times, R.periods.insampleStart, R.periods.insampleEnd);
 oosIdx = selectDays(times, R.periods.outOfSampleStart, R.periods.outOfSampleEnd);
 idx = optIdx(1):oosIdx(end);
 r = filterDays(subsetKalmanModel(K, idx), R.xOpt);

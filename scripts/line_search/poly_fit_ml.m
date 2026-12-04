@@ -65,6 +65,15 @@ function fit = poly_fit_ml(alpha, F, S, q, fit0)
     tol = 1e-8;
     converged = false;
 
+    % MATLAB varnar själv vid nästan singulära system i \. Varningen stängs
+    % av här och sparas i stället i fit.illConditioned; line_search_main
+    % markerar det på tabellraden när det gäller det valda polynomet.
+    warnIds = {'MATLAB:rankDeficientMatrix', 'MATLAB:nearlySingularMatrix', ...
+               'MATLAB:singularMatrix'};
+    warnState = cellfun(@(id) warning('off', id), warnIds);
+    restoreWarnings = onCleanup(@() warning(warnState));
+    lastwarn('');
+
     % Golv för varianserna (avrundningsfel), annars kan vikterna hoppa
     % mellan varven när residualerna är nästan noll.
     floorF = (1e-10*max(sqrt(mean(F.^2)), 1))^2;
@@ -91,9 +100,9 @@ function fit = poly_fit_ml(alpha, F, S, q, fit0)
         end
     end
 
-    if ~converged
-        fprintf('    poly_fit_ml: grad %d konvergerade inte på %d iterationer\n', q, maxIter);
-    end
+    % Ingen utskrift om iterationen inte konvergerar: select_poly_degree
+    % provar många grader och de flesta förkastas ändå. fit.converged
+    % sparas, och line_search_main markerar det för det valda polynomet.
 
     % Sista y i loopen skattades med föregående vikter: skatta om med de
     % slutliga
@@ -113,4 +122,6 @@ function fit = poly_fit_ml(alpha, F, S, q, fit0)
     fit.wG = 1/fit.sigmaG^2;
     fit.iterations = k;
     fit.converged = converged;
+    [~, lastId] = lastwarn;
+    fit.illConditioned = any(strcmp(lastId, warnIds));
 end

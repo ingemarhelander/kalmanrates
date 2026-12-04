@@ -25,7 +25,7 @@ end
 resultFile = dataPath('kalmanOptimizeResult.mat');
 if isfile(resultFile)
   R = load(resultFile);
-  if ~isfield(R, 'periods') || ~isfield(R.periods, 'optimizeStart')
+  if ~isfield(R, 'periods') || ~isfield(R.periods, 'insampleStart')
     warning('kalmanrates:StaleResult', ...
             '%s is from an older version. Run kalmanOptimizeMain again. Plotting the start parameters only.', resultFile);
     R = [];
@@ -50,7 +50,7 @@ else
 end
 
 % Same days as evaluateOutOfSample: first optimization day to last out-of-sample day.
-optimizeIdx = selectDays(times, periods.optimizeStart, periods.optimizeEnd);
+optimizeIdx = selectDays(times, periods.insampleStart, periods.insampleEnd);
 outOfSampleIdx = selectDays(times, periods.outOfSampleStart, periods.outOfSampleEnd);
 idx = optimizeIdx(1):outOfSampleIdx(end);
 KS = subsetKalmanModel(K, idx);
