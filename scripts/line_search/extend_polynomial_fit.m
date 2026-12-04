@@ -1,7 +1,18 @@
 function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
     x, d, K, mu, varInd, evals, opts)
-% Experimentell utvidgning av det senaste ML-polynomfitet.
-% Ändrar inte optimeringens x, f, g eller valda steg.
+% Utökning av linjesökningen mot variansgränsen (polen vid alpha = pole).
+%
+% Anropas av line_search_main bara när toppen ligger bortom linjesökningens
+% punkter: den bästa punkten är den längst till höger och lutningen där är
+% inte liten (se line_search_main). Punkterna ingår i det som returneras,
+% så den bästa av dem kan bli det valda steget.
+%
+%   Start: från den bästa punkten om den ligger vid eller bortom startAlpha,
+%          annars mäts startAlpha först.
+%   Steg:  jämnt i s = -log(1 - alpha/pole), tätare mot polen.
+%   Stopp: när den uppmätta lutningen i senaste punkten är <= 0 (maximum
+%          passerat och inringat), när inget steg återstår före polen,
+%          eller efter maxEvals punkter.
 
     if nargin < 7 || isempty(opts)
         opts = struct();
@@ -33,11 +44,31 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
     alphaCurrent = 0;
     alphaStart = opts.startAlpha;
 
+    % Radnummer för nya punkter, fortsätter linjesökningens numrering
+    if ~isempty(opts.table)
+        nextNr = opts.table.firstNr;
+    else
+        nextNr = NaN;
+    end
+    if ~isfield(extendedEvals, 'nr')
+        extendedEvals.nr = NaN(size(extendedEvals.A));
+    end
+
+    % Bästa punkten från linjesökningen
+    [~, jBest] = max(extendedEvals.F);
+    alphaBest = extendedEvals.A(jBest);
+
     % Återanvänd startpunkten om den redan finns.
     existing = find(abs(extendedEvals.A - alphaStart) <= ...
                     opts.duplicateTol, 1);
 
-    if ~isempty(existing)
+    if alphaBest >= alphaStart
+        % Bästa punkten ligger redan vid eller bortom startAlpha: fortsätt
+        % därifrån mot polen i stället för att mäta startAlpha (som ligger
+        % till vänster om den bästa punkten och inte kan vara bättre).
+        alphaCurrent = alphaBest;
+        say(opts, '  Extension: startar från bästa punkten alpha = %.6f\n', alphaCurrent);
+    elseif ~isempty(existing)
         alphaCurrent = extendedEvals.A(existing);
         say(opts, '  Extension: alpha = %.6f finns redan.\n', alphaCurrent);
     else
@@ -61,12 +92,14 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         end
 
         extendedEvals = append_evaluation( ...
-            extendedEvals, alphaTry, x + alphaTry*d, fTry, gTry);
+            extendedEvals, alphaTry, x + alphaTry*d, fTry, gTry, nextNr);
+        nextNr = nextNr + 1;
 
         alphaCurrent = alphaTry;
 
         [extendedFit, extendedEvals] = refit_polynomial( ...
             extendedEvals, alphaMax, d);
+        print_row(opts, extendedEvals, extendedFit, d);
 
         say(opts, '  Extension: startpunkt alpha = %.6f\n', alphaCurrent);
     end
@@ -76,15 +109,18 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
 
     while nNewEvals < opts.maxEvals
 
-        tCurrent = alphaCurrent / alphaMax;
-        derivative = poly_slope(extendedFit, tCurrent) / alphaMax;
+        % Uppmätt lutning i senaste punkten. <= 0: maximum är passerat och
+        % ligger mellan den här punkten och den förra.
+        iCur = find(abs(extendedEvals.A - alphaCurrent) <= opts.duplicateTol, 1, 'last');
+        slope = extendedEvals.G(:, iCur)'*d;
 
         say(opts, '  Extension: alpha = %.6f, dF/dalpha = %+.6e\n', ...
-            alphaCurrent, derivative);
+            alphaCurrent, slope);
 
-        if derivative <= -opts.derivativeThreshold
+        if slope <= 0
             stopReason = sprintf( ...
-                'dF/dalpha nådde -%.3e.', opts.derivativeThreshold);
+                'lutningen är %+.3e <= 0 vid alpha = %.4g, maximum passerat.', ...
+                slope, alphaCurrent);
             break
         end
 
@@ -148,13 +184,15 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         end
 
         extendedEvals = append_evaluation( ...
-            extendedEvals, alphaTry, x + alphaTry*d, fTry, gTry);
+            extendedEvals, alphaTry, x + alphaTry*d, fTry, gTry, nextNr);
+        nextNr = nextNr + 1;
 
         alphaCurrent = alphaTry;
         nNewEvals = nNewEvals + 1;
 
         [extendedFit, extendedEvals] = refit_polynomial( ...
             extendedEvals, alphaMax, d);
+        print_row(opts, extendedEvals, extendedFit, d);
 
         say(opts, '  Extension: ny punkt alpha = %.6f, F = %.8f\n', ...
             alphaCurrent, fTry);
@@ -193,8 +231,29 @@ function [alphaTry, isValid] = find_valid_alpha( ...
 end
 
 
-function evals = append_evaluation(evals, alpha, xNew, fNew, gNew)
+function print_row(opts, evals, fit, d)
+% Tabellrad för senaste punkten, i samma format som line_search_main.
+    if isempty(opts.table) || ~opts.table.show
+        return
+    end
+    note = '';
+    if isfield(fit, 'illConditioned') && fit.illConditioned
+        note = ' (polynomet dåligt bestämt)';
+    elseif isfield(fit, 'converged') && ~fit.converged
+        note = ' (polynomet ej konvergerat)';
+    end
+    q = evals.Q(end);
+    qStr = '';
+    if ~isnan(q)
+        qStr = sprintf('%d', q);
+    end
+    fprintf('    %2d  %.3e  %+.3e  %+.3e  %4s  %-9s  %s\n', evals.nr(end), evals.A(end), ...
+            evals.F(end) - opts.table.f0, evals.G(:, end)'*d, qStr, '', ['utökning', note]);
+end
 
+function evals = append_evaluation(evals, alpha, xNew, fNew, gNew, nr)
+
+    evals.nr(end+1) = nr;
     evals.X(:, end+1) = xNew;
     evals.F(end+1) = fNew;
     evals.G(:, end+1) = gNew;
@@ -235,7 +294,6 @@ function opts = default_extension_opts(opts)
     def = struct( ...
         'startAlpha', 0.95, ...
         'alphaLimit', 1.3, ...
-        'derivativeThreshold', 1e6, ...
         'negSlope', 0.4, ...
         'stepScale', 0.02, ...
         'slopeFloor', 1e-8, ...
@@ -245,7 +303,8 @@ function opts = default_extension_opts(opts)
         'pole', 1/0.99, ...
         'verbose', false, ...
         'dS', 0.5, ...
-        'duplicateTol', 1e-10);
+        'duplicateTol', 1e-10, ...
+        'table', []);            % sätts av line_search_main: show, f0, firstNr
 
     unknown = setdiff(fieldnames(opts), fieldnames(def));
     if ~isempty(unknown)

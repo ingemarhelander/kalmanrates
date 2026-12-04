@@ -47,13 +47,13 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %            q (vald grad), tHat (polynomets max i t)
 %
 % opts (valfri, ls_-raderna i kalmanOptimizeMain.config). 
-%   maxMethod ('grid') hur polynomets maximum hittas. grid: find_step_length
+%   maxMethod ('newton') hur polynomets maximum hittas. grid: find_step_length
 %                     (stega med h, mittpunkten i steget där p' byter tecken).
 %                     newton: find_step_length_newton (p' i nGrid punkter,
 %                     sedan Newton-Raphson på p' = 0).
 %   h         (1e-3)  steg längs polynomet i find_step_length, relativt alphaMax
-%   nGrid     (50)    antal punkter för newton (används inte av grid)
-%   dMin      (5e-8)  avstånd relativt alphaMax som räknas som samma punkt
+%   nGrid     (1000)  antal punkter för newton (används inte av grid)
+%   dMin      (1e-4)  avstånd relativt alphaMax som räknas som samma punkt
 %   c         (0.05)  lutningen räknas som liten när |S| <= c*|S0|
 %   maxEvals  (25)    högsta antal kalmanObj-körningar
 %   minEvals  (1)     stoppet på liten lutning gäller först efter så många
@@ -78,7 +78,10 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         opts = struct();
     end
 
-    if nargin < 9
+    if nargin < 9 || isempty(isSimple)
+        isSimple = 0;
+    end
+    if nargin < 10
         extOpts = [];            % tom: ingen extension
     end
 
@@ -191,12 +194,12 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         reason = stop_reason(k, alphas, evals, iBest, alphaHat, alphaMax, d, S0, opts);
         if ~isempty(reason)
             evals.reason = reason;
-            print_rest(v, q, [], 'stopp', degreeLine);
+            print_rest(v, q, [], ['stopp', fit_note(fit)], degreeLine);
             stop = true;
             break
         end
         alphaNew = alphaHat;
-        print_rest(v, q, alphaNew, 'polynomets max', degreeLine);
+        print_rest(v, q, alphaNew, ['polynomets max', fit_note(fit)], degreeLine);
     end
     if ~stop
         evals.reason = sprintf('maxEvals = %d punkter utvärderade', opts.maxEvals);
@@ -209,14 +212,23 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     nInvalid = numel(alphas) - numel(ok);
     evals.X = evals.X(:, ok);  evals.F = evals.F(ok);  evals.G = evals.G(:, ok);
     evals.A = evals.A(ok);  evals.Q = evals.Q(ok);  evals.AHat = evals.AHat(ok);
+    evals.nr = ok - 1;           % radnummer i tabellen (0 = startpunkten)
 
     % Extension: mät fler punkter mot polen och anpassa om. Resultatet
     % (evals.fit{end} är den utökade anpassningen) ingår i det som returneras.
     % evals.base sparar linjesökningen utan extension, för plottning.
+    % Extensionens punkter skrivs som vanliga rader i samma tabell och
+    % numreras vidare efter linjesökningens.
     if ~isempty(extOpts) && ~isempty(evals.fit)
-        base = evals;
-        [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
-        evals.base = base;
+        why = extension_skip_reason(evals, d, S0, opts.c);
+        if isempty(why)
+            base = evals;
+            extOpts.table = struct('show', v, 'f0', f, 'firstNr', numel(alphas));
+            [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
+            evals.base = base;
+        else
+            evals.extensionReason = ['Ingen utökning: ', why, '.'];
+        end
     end
 
     % Returnera punkten med störst uppmätt F bland alla (nu giltiga) punkter.
@@ -239,12 +251,20 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         invalidNote = sprintf(', %d ogiltiga', nInvalid);
     end
     if alpha > 0
-        chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', j - 1, alpha, fNew - f);
+        chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', evals.nr(j), alpha, fNew - f);
     else
         chosen = 'valt startpunkten (ingen förbättring)';
     end
     if v
-        fprintf('  Stopp efter %d %s%s: %s\n  -> %s\n', n, word, invalidNote, evals.reason, chosen);
+        fprintf('  Stopp efter %d %s%s: %s\n', n, word, invalidNote, evals.reason);
+        if isfield(evals, 'extensionReason')
+            if startsWith(evals.extensionReason, 'Ingen utökning')
+                fprintf('  %s\n', evals.extensionReason);
+            else
+                fprintf('  Utökningen stoppade: %s\n', evals.extensionReason);
+            end
+        end
+        fprintf('  -> %s\n', chosen);
     end
 end
 
@@ -312,6 +332,31 @@ function print_rest(v, q, alphaNext, why, degreeLine)
     end
 end
 
+function why = extension_skip_reason(evals, d, S0, c)
+% Utökningen mot variansgränsen körs bara när toppen kan ligga bortom
+% linjesökningens punkter: den bästa punkten är den längst till höger och
+% lutningen där är inte liten (samma gräns c*|S0| som stoppkriteriet).
+% Tomt why: kör utökningen.
+    why = '';
+    [~, j] = max(evals.F);
+    sBest = evals.G(:, j)'*d;
+    if evals.A(j) < max(evals.A)
+        why = sprintf('en uppmätt punkt till höger om bästa punkten alpha = %.3g är sämre', evals.A(j));
+    elseif sBest <= c*abs(S0)
+        why = sprintf('lutningen i bästa punkten alpha = %.3g är <= %.2g*|dF/dalpha(0)|', evals.A(j), c);
+    end
+end
+
+function s = fit_note(fit)
+% Markering i kolumnen "varför" när det valda polynomet är osäkert.
+    s = '';
+    if isfield(fit, 'illConditioned') && fit.illConditioned
+        s = ' (polynomet dåligt bestämt)';
+    elseif isfield(fit, 'converged') && ~fit.converged
+        s = ' (polynomet ej konvergerat)';
+    end
+end
+
 function ok = valid_points(evals)
 % Punkter som får användas: ändliga F och G.
     ok = isfinite(evals.F) & all(isfinite(evals.G), 1);
@@ -321,9 +366,9 @@ function opts = default_opts(opts)
 % Fyller i standardvärden. Okända fält ger fel, så att ett felstavat eller
 % gammalt namn i config-filen inte ignoreras tyst.
     % Samma värden som ls_-raderna i kalmanOptimizeMain.config
-    def = struct('h', 1e-3, 'dMin', 5e-8, 'c', 0.05, 'maxEvals', 25, ...
+    def = struct('h', 1e-3, 'dMin', 1e-4, 'c', 0.05, 'maxEvals', 25, ...
                  'alphaMin', 1e-10, 'minEvals', 1, 'showDegree', 0, 'saveFits', 0, ...
-                 'shrinkAlphaMax', 1, 'verbose', 0, 'maxMethod', 'grid', 'nGrid', 50, ...
+                 'shrinkAlphaMax', 1, 'verbose', 0, 'maxMethod', 'newton', 'nGrid', 1000, ...
                  'maxLineSearch', 5);
     unknown = setdiff(fieldnames(opts), fieldnames(def));
     if ~isempty(unknown)
