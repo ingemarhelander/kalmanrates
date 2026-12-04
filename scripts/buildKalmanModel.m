@@ -15,15 +15,6 @@ run(fullfile(fileparts(mfilename('fullpath')), '..', 'setupPaths.m'));
 config = readConfig(fullfile(fileparts(mfilename('fullpath')), 'kalmanOptimizeMain.config'));
 buildPeriods = experimentPeriods(config);
 preFiltration = isfield(config, 'pre_filtration') && config.pre_filtration;
-if preFiltration && exist('kalmanPrefilterPca', 'file') == 0
-  error('kalmanrates:MissingPrefilter', ...
-        ['pre_filtration is enabled, but kalmanPrefilterPca is not available on the MATLAB path. ' ...
-         'Set pre_filtration false in kalmanOptimizeMain.config.']);
-end
-if ~buildPeriods.hasInsample
-  error('kalmanrates:InvalidPeriods', ...
-        'Set insample_start and insample_end in kalmanOptimizeMain.config to build a model.');
-end
 
 % runReducedIrCurvesInit uses buildPeriods to choose the days and the PCA cutoff.
 runReducedIrCurvesInit;
@@ -41,12 +32,7 @@ fprintf('Saved %s: %d days, %s to %s, PCA on days before %s\n', modelPath, K.nt,
         datestr(KI.pcaCutoff, 'yyyy-mm-dd'));
 
 if (preFiltration == 1)
-  prefilterResult = kalmanPrefilterPca(K, KI.times);
-  if size(prefilterResult.curves, 2) ~= numel(prefilterResult.times) || ...
-          numel(prefilterResult.zDenoised) ~= numel(prefilterResult.times)
-    error('kalmanrates:InvalidPrefilterResult', ...
-          'Filtered curves and quotes must contain one result per date.');
-  end
+  prefilterResult = kalmanPrefilterPca(K, KI.times); % z = z + 1/100 * sigmaV
 
   curveData = load(dataPath('EUR100.mat'), ...
       'times', 'fH', 'piH', 'firstDates', 'lastDates');

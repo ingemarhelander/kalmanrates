@@ -19,7 +19,9 @@ for t = 1:K.nt % Syftet här är att rekonstruera observationerna från de filtr
     o = observationBasis(K, t);
     g = taylorInstrPC(K.pl, K.atAll{t}, o, K.oIndAll{t}, ...
                       K.tcAll{t}, xFirst(t, 1:K.ns)');
-    zDenoised{t} = g + K.Iz{t} * xFirst(t, K.ns+1:end)';
+    quoteVariance = K.Iz{t} * K.Sigmav(:) / 100;
+    noise = sqrt(quoteVariance) .* randn(size(quoteVariance));
+    zDenoised{t} = g + K.Iz{t} * xFirst(t, K.ns+1:end)' + noise;
 end
 
 K.z = zDenoised;
