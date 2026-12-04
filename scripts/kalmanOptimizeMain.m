@@ -247,7 +247,6 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
                     [D, B, evalHist] = ReOrthoginalizeAndReOrganize( ...
                         d_prime, D, B, evalHist, noisy_size, evals);
                 end
-                fprintf('Denoising done\n');
             end
         end
 
