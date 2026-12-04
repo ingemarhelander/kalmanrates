@@ -15,9 +15,11 @@ function periods = experimentPeriods(config)
 %                         Without out_of_sample_start there is no
 %                         out-of-sample evaluation; without
 %                         out_of_sample_end the last day of the data is used.
-%             start_point init (the model's own start parameters) or saved
-%                         (kalmanXoptAll.mat). Default init when in-sample
-%                         is set, otherwise saved.
+%             start_point init (the model's own start parameters), saved
+%                         (kalmanXoptAll.mat), data (variances estimated
+%                         from the optimization days) or resume (continue
+%                         runs saved by kalmanOptimizeMain). Default init
+%                         when in-sample is set, otherwise saved.
 %
 %   periods struct with the fields
 %             hasInsample   true when insample_start/insample_end are set
@@ -25,7 +27,7 @@ function periods = experimentPeriods(config)
 %             outOfSampleStart, outOfSampleEnd   datenums, [] when not given
 %             buildEnd      last day the model is built for:
 %                           outOfSampleEnd, or Inf (the last day of the data)
-%             startPoint    'init' or 'saved'
+%             startPoint    'init', 'saved', 'data' or 'resume'
 %             modelFile     kalmanModel_<insample_start>_<insample_end>_<out_of_sample_end or end>.mat,
 %                           or '' (the old kalmanDebug.mat) without in-sample
 %
@@ -104,8 +106,8 @@ periods.startPoint = defaultStart;
 if isfield(config, 'start_point')
   periods.startPoint = lower(strtrim(char(string(config.start_point))));
 end
-if ~ismember(periods.startPoint, {'init', 'saved'})
-  fail('start_point must be init or saved, got "%s".', periods.startPoint);
+if ~ismember(periods.startPoint, {'init', 'saved', 'data', 'resume'})
+  fail('start_point must be init, saved, data or resume, got "%s".', periods.startPoint);
 end
 end
 

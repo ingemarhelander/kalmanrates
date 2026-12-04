@@ -44,7 +44,7 @@ noisy_size = config.noisy_size; % Dimension of noisy subspace
 plotLive = isfield(config, 'plot_live') && config.plot_live ~= 0;
 periods = experimentPeriods(config); % In-sample, optimization and out-of-sample periods
 
-[K, varInd, xLbd, x, data] = setup_problem(periods);
+[K, varInd, xLbd, x, data, resume] = setup_problem(periods, config);
 lineSearchFcn = select_line_search(config); % Line search method and its options
 
 % Multistart settings; missing rows give a single run from the usual start.
@@ -59,14 +59,29 @@ if ~isscalar(config.startPerturbation) || config.startPerturbation < 0
     error('startPerturbation must be a nonnegative scalar.');
 end
 rng(config.seed, 'twister');
+
+% start_point resume: every chosen run continues from its last point, with
+% its path so far; numStarts and startPerturbation are not used.
+if ~isempty(resume)
+    startPoints = resume.X;
+    numStarts = size(startPoints, 2);
+    priorHistories = resume.histories;
+    fprintf('Continuing %d run(s) from %s: %s\n', numStarts, resume.file, ...
+        mat2str(resume.runIndex(:)'));
+else
+    startPoints = repmat(x, 1, numStarts);
+    priorHistories = cell(numStarts, 1);
+end
 fprintf('Number of start points: %d\n', numStarts);
 
 % The first run uses the configured start point; subsequent starts are
 % multiplicatively perturbed and projected onto the configured lower bounds.
 % If a perturbed point gives a non-finite objective, the perturbation is
-% halved (same random direction) until the objective is finite.
-startPoints = repmat(x, 1, numStarts);
-for k = 2:numStarts
+% halved (same random direction) until the objective is finite. Resumed
+% runs are not perturbed.
+firstPerturbed = 2;
+if ~isempty(resume), firstPerturbed = numStarts + 1; end
+for k = firstPerturbed:numStarts
     z = randn(size(x));
     s = config.startPerturbation;
     for attempt = 1:20
@@ -94,7 +109,8 @@ for k = 1:numStarts
     fprintf('\nStarting optimization run %d of %d\n', k, numStarts);
     results{k} = run_single_start( ...
         startPoints(:, k), K, mu, varInd, xLbd, ...
-        noisy_size, maxIter, config, lineSearchFcn, weights, periods, k, plotLive);
+        noisy_size, maxIter, config, lineSearchFcn, weights, periods, k, plotLive, ...
+        priorHistories{k});
     fprintf('Run %d final objective: %.8g (%d iterations)\n', ...
         k, results{k}.fFinal, results{k}.iterations);
 end
@@ -120,7 +136,7 @@ history.runObjectives = scores;
 % f and ||g|| per iteration for every start, for the convergence plot in plots.m
 history.runs = cellfun(@(r) struct('fvals', r.history.fvals, ...
     'normOfgrads', r.history.normOfgrads), results);
-save_result(bestResult.xFinal, varInd, data.K, periods, history);
+save_result(bestResult.xFinal, varInd, data.K, periods, history, results, resume);
 finish_progress(bestIndex);
 
 % Timer för hela körningen
@@ -135,14 +151,23 @@ fprintf('\nTotal kalmanOptimizeMain runtime: %02d:%02d:%05.2f\n', ...
 %% ------------------------------ Functions -------------------------------
 
 function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
-        maxIter, config, lineSearchFcn, weights, periods, runIndex, plotLive)
-    
+        maxIter, config, lineSearchFcn, weights, periods, runIndex, plotLive, ...
+        priorHistory)
+% priorHistory: the path so far of a resumed run ([] for a new run). Its
+% last point is x0, which the loop records again. The search directions
+% (D, B) and evalHist are not saved, so a resumed run starts with the
+% gradient as its first direction.
+
     %Timer för varje startpunkt
     runTimer = tic;
 
     x = x0;
     [f, g] = kalmanObj(x, K, mu, varInd);
-    history = init_history(x);
+    if nargin < 14 || isempty(priorHistory)
+        history = init_history(x);
+    else
+        history = drop_last_point(priorHistory);
+    end
     if ~(isfinite(f) && all(isfinite(g)))
         % A perturbed start can give an invalid objective; skip that run.
         fprintf('Run %d: the start point gives a non-finite objective; skipped.\n', runIndex);
@@ -433,14 +458,16 @@ end
 
 %% Help function given by Jörgen.
 
-function [K, varInd, xLbd, x, data] = setup_problem(periods)
+function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config)
 % Loads the model for the periods, sets the starting point, selects which
 % variables to optimize and builds the lower bounds for them. K holds the
 % optimization days; data holds the whole model for the out-of-sample
-% evaluation.
+% evaluation. resume is [] unless start_point is resume (see load_resume).
 
     [K, times, ricAll, KI] = loadKalmanModel(periods.modelFile);
     check_model_periods(KI, periods);
+    optimizeIdx = selectDays(times, periods.optimizeStart, periods.optimizeEnd);
+    resume = [];
 
     % Index ranges of each parameter block in the full parameter vector
     thetaFInd = (1:length(K.thetaF));
@@ -450,8 +477,9 @@ function [K, varInd, xLbd, x, data] = setup_problem(periods)
     Sigma0Ind = (1:length(K.Sigma0)) + axInd(end);
     EfVecInd  = (1:length(K.Ef(:)))  + Sigma0Ind(end);
 
-    % Start point: the model's own start parameters (init) or the first
-    % stored optimum (saved)
+    % Start point: the model's own start parameters (init), the first
+    % stored optimum (saved), variances from the data (data) or saved runs
+    % to continue (resume)
     switch periods.startPoint
         case 'init'
             fprintf('Start point: the model''s own start parameters\n');
@@ -475,6 +503,10 @@ function [K, varInd, xLbd, x, data] = setup_problem(periods)
             K.Sigma0 = xOpt(Sigma0Ind);
             K.Ef(:)  = xOpt(EfVecInd);
             fprintf('Start point: kalmanXoptAll.mat\n');
+        case 'data'
+            K = data_start_point(K, optimizeIdx);
+        case 'resume'
+            [K, resume] = load_resume(K, periods, config);
     end
 
     % Which variables to optimize
@@ -494,7 +526,6 @@ function [K, varInd, xLbd, x, data] = setup_problem(periods)
     % Contracts without quotes on the optimization days do not affect the
     % likelihood, so their parameters are not optimized (the mu penalty
     % alone would otherwise push them up without bound).
-    optimizeIdx = selectDays(times, periods.optimizeStart, periods.optimizeEnd);
     quoted = false(1, K.nu);
     for t = optimizeIdx
         quoted = quoted | full(any(K.Iz{t}, 1));
@@ -515,6 +546,13 @@ function [K, varInd, xLbd, x, data] = setup_problem(periods)
 
     x    = xInitAll(varInd);
     xLbd = xLbdAll(varInd);
+
+    if ~isempty(resume) && ~isequal(resume.varInd(:), varInd(:))
+        error('kalmanrates:ResumeMismatch', ...
+              ['%s optimized other parameters (%d) than this run (%d). ' ...
+               'Use the same model and optimization period.'], ...
+              resume.file, numel(resume.varInd), numel(varInd));
+    end
 
     % Keep the whole model (now holding the start parameters) for the
     % out-of-sample evaluation
@@ -558,12 +596,19 @@ function print_out_of_sample(r)
         r.optimizeLogLik, r.optimizeDays, r.optimizePerDay, r.optimizePerObs);
 end
 
-function save_result(x, varInd, K, periods, history)
-% Saves the run in data/kalmanOptimizeResult.mat for plotOutOfSample.
-% K is the whole model holding the start parameters. xStart and xOpt are
-% whole parameter vectors (as storeParamVec takes them).
+function save_result(x, varInd, K, periods, history, results, resume)
+% Saves the run in data/kalmanOptimizeResult.mat for plotOutOfSample, and
+% a copy named by the time, data/kalmanOptimizeResult_<yyyy-mm-dd_HHMMSS>.mat,
+% that later runs do not overwrite. K is the whole model holding the start
+% parameters. xBase, xStart and xOpt are whole parameter vectors (as
+% storeParamVec takes them); x of a run fills varInd of xBase.
+%
+% runs(k) holds the whole path of run k: xs (one column per iteration),
+% fvals, normOfgrads and stepSizes. start_point resume continues from
+% runs(k).x (see load_resume).
 
-    result.xStart = [K.thetaF ; K.Sigmav ; K.Sigmaw ; K.ax ; K.Sigma0 ; K.Ef(:)];
+    result.xBase = [K.thetaF ; K.Sigmav ; K.Sigmaw ; K.ax ; K.Sigma0 ; K.Ef(:)];
+    result.xStart = result.xBase;
     result.xStart(varInd) = history.xInit;
     result.xOpt = result.xStart;
     result.xOpt(varInd) = x;
@@ -571,9 +616,27 @@ function save_result(x, varInd, K, periods, history)
     result.periods = periods;
     result.modelFile = periods.modelFile;
     result.history = history;
+    result.runs = cellfun(@run_record, results);
+    result.resumedFrom = [];
+    if ~isempty(resume)
+        result.resumedFrom = struct('file', resume.file, 'runs', resume.runIndex);
+    end
     result.savedAt = datestr(now, 'yyyy-mm-dd HH:MM');
-    save(dataPath('kalmanOptimizeResult.mat'), '-struct', 'result');
-    fprintf('Saved the result in %s\n', dataPath('kalmanOptimizeResult.mat'));
+
+    file = dataPath('kalmanOptimizeResult.mat');
+    copyFile = dataPath(sprintf('kalmanOptimizeResult_%s.mat', datestr(now, 'yyyy-mm-dd_HHMMSS')));
+    save(file, '-struct', 'result');
+    copyfile(file, copyFile);
+    fprintf('Saved the result in %s\n', file);
+    fprintf('  and a copy in %s (use it as resume_file)\n', copyFile);
+end
+
+function r = run_record(res)
+% The path of one run, as stored in result.runs and read by load_resume.
+    h = res.history;
+    r = struct('xInit', h.xInit, 'x', res.xFinal, 'f', res.fFinal, ...
+               'iterations', res.iterations, 'xs', h.xs, 'fvals', h.fvals, ...
+               'normOfgrads', h.normOfgrads, 'stepSizes', h.stepSizes, 'done', true);
 end
 
 function init_progress(numStarts, K, varInd, periods)
@@ -591,8 +654,11 @@ function init_progress(numStarts, K, varInd, periods)
     p.varInd = varInd;
     % Whole parameter vector with the start values; x of a run fills varInd
     p.xBase = [K.thetaF ; K.Sigmav ; K.Sigmaw ; K.ax ; K.Sigma0 ; K.Ef(:)];
+    % xs is the whole path (one column per iteration), so a stopped run can
+    % be continued with start_point resume and resume_file kalmanOptimizeProgress.mat
     p.runs = repmat(struct('fvals', [], 'normOfgrads', [], 'x', [], 'f', NaN, ...
-                           'done', false), numStarts, 1);
+                           'done', false, 'xInit', [], 'xs', [], 'stepSizes', []), ...
+                    numStarts, 1);
     write_progress(p);
 end
 
@@ -606,6 +672,9 @@ function save_progress(runIndex, history, x, f, done)
         p.runs(runIndex).normOfgrads = history.normOfgrads;
         p.runs(runIndex).x = x;
         p.runs(runIndex).f = f;
+        p.runs(runIndex).xInit = history.xInit;
+        p.runs(runIndex).xs = history.xs;
+        p.runs(runIndex).stepSizes = history.stepSizes;
         p.runs(runIndex).done = done;
         p.updatedAt = datestr(now, 'yyyy-mm-dd HH:MM:SS');
         write_progress(p);
@@ -666,6 +735,185 @@ function history = update_history(history, x, f, g)
     history.normOftravelledDistances(end+1, 1) = norm(history.xInit - x);
     history.xs(:, end+1) = x;
     history.grads(:, end+1) = g;
+end
+
+function history = drop_last_point(history)
+% A resumed path without its last point, which run_single_start records
+% again as the first point of the continued run.
+    keep = 1:numel(history.fvals) - 1;
+    history.fvals = history.fvals(keep);
+    history.normOfgrads = history.normOfgrads(keep);
+    history.normOftravelledDistances = history.normOftravelledDistances(keep);
+    history.xs = history.xs(:, keep);
+    history.grads = history.grads(:, keep);
+end
+
+function K = data_start_point(K, optimizeIdx)
+% start_point data: start values set by the scale of the data on the
+% optimization days, so they do not depend on the unit of the quotes.
+%   Sigmaw, PCA factors: variance of the daily change of the factor scores
+%                        (the scores are K.x{t}(1:np), the curve on Ef)
+%   Sigmav, and Sigmaw of the cut/hike steps and the contracts:
+%                        0.1 * median over contracts of the variance of
+%                        the daily change of the quote
+%   ax:     PCA factors = scores of the first optimization day, others 0
+%   Sigma0: 10 * the Sigmaw above
+% thetaF (1) and Ef are kept from the model. See docs/startpunkter.md. Tested on
+% the 2005-2006, 2005-2008 and 2016-2018 models: f at the start went from
+% about -50000 (init) to 50000-180000, and was better than
+% kalmanXoptAll.mat (which seems to be fitted on quotes in percent).
+
+    Ko = subsetKalmanModel(K, optimizeIdx);
+    np = K.np;  nc = K.nc;  nu = K.nu;  ns = np + nc;
+
+    scores = cell2mat(cellfun(@(x) x(1:np).', Ko.x(:), 'UniformOutput', false));
+    pcaVar = var(diff(scores), 0, 1).';
+
+    quotes = nan(numel(Ko.z), nu);
+    for t = 1:numel(Ko.z)
+        [row, col] = find(Ko.Iz{t});
+        quotes(t, col) = Ko.z{t}(row);
+    end
+    quoteVar = var(diff(quotes), 0, 1, 'omitnan');
+    scale = 0.1 * median(quoteVar(isfinite(quoteVar) & quoteVar > 0));
+    if ~(isfinite(scale) && scale > 0)
+        error('kalmanrates:DataStartPoint', ...
+              'The quotes on the optimization days give no daily changes to scale the start point by.');
+    end
+    bad = ~(isfinite(pcaVar) & pcaVar > 0);
+    if any(bad)
+        warning('kalmanrates:DataStartPoint', ...
+                'PCA factor(s) %s have no daily variance; they start at the noise scale.', mat2str(find(bad)'));
+        pcaVar(bad) = scale;
+    end
+
+    K.Sigmav(:) = scale;
+    K.Sigmaw(1:np) = pcaVar;
+    K.Sigmaw(np + (1:nc)) = scale;
+    K.Sigmaw(ns + (1:nu)) = scale;
+
+    % Initial state: the PCA factors start at the market curve of the first
+    % optimization day (the filter starts on that day, also in the
+    % out-of-sample evaluation); the steps and the contract factors are
+    % deviations and start at 0. Sigma0 is about three days of movement
+    % (10 daily variances), so the level stays in the curve instead of
+    % moving into the contract factors, which ax = 0 with Sigma0 = 1 let it
+    % do (about 2 percentage points, 2005-2006 model).
+    K.ax(:) = 0;
+    K.ax(1:np) = Ko.x{1}(1:np);
+    K.Sigma0(1:np) = 10 * pcaVar;
+    K.Sigma0(np + (1:nc)) = 10 * scale;
+    K.Sigma0(ns + (1:nu)) = 10 * scale;
+
+    fprintf(['Start point: from the data (%d days). Sigmav and Sigmaw of steps ' ...
+             'and contracts %.3g (std %.3g), Sigmaw of the PCA factors %s, ' ...
+             'ax of the PCA factors %s (first day''s curve), Sigma0 = 10 * Sigmaw\n'], ...
+            numel(optimizeIdx), scale, sqrt(scale), mat2str(pcaVar.', 3), ...
+            mat2str(K.ax(1:np).', 3));
+end
+
+function [K, resume] = load_resume(K, periods, config)
+% start_point resume: continues runs saved by kalmanOptimizeMain.
+%   resume_file  file in data/ (or a full path): kalmanOptimizeResult.mat
+%                (default), a copy kalmanOptimizeResult_<time>.mat, or
+%                kalmanOptimizeProgress.mat for a run that was stopped
+%   resume_runs  all (default), best, or run numbers, e.g. 3 or 1 4 7
+% The whole parameter vector (Ef and the parameters that are not
+% optimized) is taken from the file, so the run continues exactly there.
+
+    file = 'kalmanOptimizeResult.mat';
+    if isfield(config, 'resume_file'), file = char(string(config.resume_file)); end
+    if ~isfile(file), file = dataPath(file); end
+    if ~isfile(file)
+        error('kalmanrates:ResumeFile', 'resume_file not found: %s', file);
+    end
+    S = load(file);
+    if ~all(isfield(S, {'modelFile', 'xBase', 'varInd', 'runs'}))
+        error('kalmanrates:ResumeFile', ...
+              '%s has no saved runs to continue (saved by an older kalmanOptimizeMain?).', file);
+    end
+    if ~strcmp(S.modelFile, periods.modelFile)
+        error('kalmanrates:ResumeMismatch', ...
+              '%s was optimized with model %s, but the config gives %s.', ...
+              file, S.modelFile, periods.modelFile);
+    end
+    xBase = [K.thetaF ; K.Sigmav ; K.Sigmaw ; K.ax ; K.Sigma0 ; K.Ef(:)];
+    if numel(S.xBase) ~= numel(xBase)
+        error('kalmanrates:ResumeMismatch', '%s has %d parameters, the model %d.', ...
+              file, numel(S.xBase), numel(xBase));
+    end
+    K = set_param_vec(K, S.xBase);
+
+    % Runs that have a point to continue from
+    f = arrayfun(@(r) r.f, S.runs(:)');
+    ok = find(arrayfun(@(r) ~isempty(r.x), S.runs(:)') & isfinite(f));
+    which = 'all';
+    if isfield(config, 'resume_runs'), which = config.resume_runs; end
+    if ischar(which) || isstring(which)
+        which = lower(strtrim(char(which)));
+        switch which
+            case 'all',  runIndex = ok;
+            case 'best', [~, i] = max(f(ok)); runIndex = ok(i);
+            otherwise
+                runIndex = str2num(which); %#ok<ST2NM> e.g. "1 4 7"
+                if isempty(runIndex)
+                    error('kalmanrates:ResumeRuns', 'resume_runs must be all, best or run numbers, got "%s".', which);
+                end
+        end
+    else
+        runIndex = which;
+    end
+    runIndex = runIndex(:)';
+    missing = setdiff(runIndex, ok);
+    if ~isempty(missing) || isempty(runIndex)
+        error('kalmanrates:ResumeRuns', 'Run(s) %s in %s have no finite point to continue from (runs that do: %s).', ...
+              mat2str(missing), file, mat2str(ok));
+    end
+
+    resume.file = file;
+    resume.varInd = S.varInd;
+    resume.runIndex = runIndex;
+    resume.X = zeros(numel(S.varInd), numel(runIndex));
+    resume.histories = cell(numel(runIndex), 1);
+    for k = 1:numel(runIndex)
+        r = S.runs(runIndex(k));
+        resume.X(:, k) = r.x;
+        resume.histories{k} = resumed_history(r);
+    end
+end
+
+function h = resumed_history(r)
+% History of a saved run, in the form update_history builds, ending in r.x.
+    xs = [];
+    if isfield(r, 'xs'), xs = r.xs; end
+    if isempty(xs) || ~isequal(xs(:, end), r.x)
+        xs = r.x;                         % older file: only the last point
+        fvals = r.f;  normOfgrads = NaN;
+    else
+        fvals = r.fvals(:);  normOfgrads = r.normOfgrads(:);
+    end
+    xInit = xs(:, 1);
+    if isfield(r, 'xInit') && ~isempty(r.xInit), xInit = r.xInit; end
+    h.xInit = xInit;
+    h.fvals = fvals;
+    h.normOfgrads = normOfgrads;
+    h.normOftravelledDistances = sqrt(sum((xs - xInit).^2, 1)).';
+    h.stepSizes = [];
+    if isfield(r, 'stepSizes'), h.stepSizes = r.stepSizes(:); end
+    h.xs = xs;
+    h.grads = nan(size(xs));              % gradients are not saved per run
+end
+
+function K = set_param_vec(K, xAll)
+% Puts a whole parameter vector into K (the order of kalmanObj).
+    n = cumsum([0 numel(K.thetaF) numel(K.Sigmav) numel(K.Sigmaw) ...
+                numel(K.ax) numel(K.Sigma0) numel(K.Ef)]);
+    K.thetaF = xAll(n(1)+1:n(2));
+    K.Sigmav = xAll(n(2)+1:n(3));
+    K.Sigmaw = xAll(n(3)+1:n(4));
+    K.ax     = xAll(n(4)+1:n(5));
+    K.Sigma0 = xAll(n(5)+1:n(6));
+    K.Ef(:)  = xAll(n(6)+1:n(7));
 end
 
 function extensionOpts = select_extension_opts(config)
