@@ -82,7 +82,7 @@ lineSearchDropDown = uidropdown(settingsTab, ...
     'Position', [220 130 210 22], ...
     'Value', char(uiConfig.lineSearch));
 
-% ===== DATA OCH STARTPUNKT: perioder och init/saved-val =====
+% ===== DATA OCH STARTPUNKT: perioder och init/saved/data-val =====
 uilabel(dataTab, 'Text', 'Datum anges som yyyy-mm-dd. Lämna tomt för configens standard.', ...
     'Position', [25 435 780 24]);
 [insampleStartField, insampleEndField] = addDatePair(dataTab, ...
@@ -92,17 +92,19 @@ uilabel(dataTab, 'Text', 'Datum anges som yyyy-mm-dd. Lämna tomt för configens
 [oosStartField, oosEndField] = addDatePair(dataTab, ...
     'Out-of-sample', 260, uiConfig, 'out_of_sample_start', 'out_of_sample_end');
 uilabel(dataTab, 'Text', 'Startpunkt', 'Position', [25 200 180 22]);
-startPointDropDown = uidropdown(dataTab, 'Items', {'init', 'saved'}, ...
+startPointDropDown = uidropdown(dataTab, 'Items', {'init', 'saved', 'data'}, ...
     'Position', [220 200 210 22], 'Value', char(uiConfig.start_point));
-uilabel(dataTab, ...
-    'Text', ['Obs: saved-startpunkt kan vara tränad på dagar utanför ' ...
-             'in-sample och påverka out-of-sample-utvärderingen.'], ...
+startPointInfoLabel = uilabel(dataTab, ...
+    'Text', '', ...
     'Position', [25 125 780 55], 'WordWrap', 'on');
+startPointDropDown.ValueChangedFcn = @updateStartPointInfo;
+updateStartPointInfo();
 
 % ===== RESULTATPANEL: fylls efter en avslutad optimeringskörning =====
 resultTable = uitable(resultsTab, ...
-    'Data', zeros(0, 2), ...
-    'ColumnName', {'Startpunkt', 'Slutligt objektivvärde'}, ...
+    'Data', zeros(0, 5), ...
+    'ColumnName', {'Startpunkt', 'Objektivvärde', 'Iterationer', ...
+                   'Tid (sek)', 'Bäst'}, ...
     'Position', [25 260 800 190]);
 resultSummary = uitextarea(resultsTab, ...
     'Editable', 'off', ...
@@ -148,6 +150,7 @@ end
         oosStartField.Value = char(uiConfig.out_of_sample_start);
         oosEndField.Value = char(uiConfig.out_of_sample_end);
         startPointDropDown.Value = char(uiConfig.start_point);
+        updateStartPointInfo();
     end
 
     function loadConfigButtonPushed(~, ~)
@@ -159,6 +162,23 @@ end
         catch ME
             statusLabel.Text = ['Fel vid inläsning: ' ME.message];
             uialert(fig, ME.message, 'Kunde inte läsa config');
+        end
+    end
+
+    function updateStartPointInfo(~, ~)
+        % Förklarar det valda startpunktsalternativet.
+        switch startPointDropDown.Value
+            case 'init'
+                startPointInfoLabel.Text = ...
+                    'Init använder modellens egna startparametrar.';
+            case 'saved'
+                startPointInfoLabel.Text = ...
+                    ['Saved använder kalmanXoptAll.mat. Kontrollera att filen ' ...
+                     'bara bygger på in-sample-data för en strikt out-of-sample-utvärdering.'];
+            case 'data'
+                startPointInfoLabel.Text = ...
+                    ['Data beräknar startvärden för varianser från ' ...
+                     'optimeringsdagarna.'];
         end
     end
 
@@ -200,17 +220,44 @@ end
     function displayResults()
         % Läs den sparade sammanfattningen och visa värden per startpunkt.
         resultPath = fullfile(appProjectRoot, 'data', 'kalmanOptimizeResult.mat');
-        saved = load(resultPath, 'history');
+        saved = load(resultPath, 'history', 'runs');
         h = saved.history;
         objectives = h.runObjectives(:);
-        resultTable.Data = [(1:numel(objectives))', objectives];
-        lines = {sprintf('Bästa startpunkt: %d', h.bestRunIndex), ...
+        runRecords = saved.runs;
+        runNumbers = (1:numel(objectives))';
+        iterations = arrayfun(@(r) r.iterations, runRecords(:));
+        if isfield(runRecords, 'elapsedSeconds')
+            runTimes = arrayfun(@(r) r.elapsedSeconds, runRecords(:));
+        else
+            runTimes = nan(size(runNumbers)); % Äldre resultat sparade ingen körtid per startpunkt.
+        end
+        if isfield(runRecords, 'stopReason')
+            stopReasons = {runRecords.stopReason};
+            statusText = sprintf('Status: %d konvergerade, %d nådde max iterationer, %d avstannade.', ...
+                sum(strcmp(stopReasons, 'converged')), ...
+                sum(strcmp(stopReasons, 'max_iterations')), ...
+                sum(strcmp(stopReasons, 'stalled')));
+            invalidCount = sum(strcmp(stopReasons, 'invalid_start'));
+            if invalidCount > 0
+                statusText = sprintf('%s %d ogiltiga startpunkter.', statusText, invalidCount);
+            end
+        else
+            statusText = 'Status: körningen slutfördes (äldre resultat saknar stopporsak).';
+        end
+        isBest = runNumbers == h.bestRunIndex;
+        resultTable.Data = [runNumbers, objectives, iterations, runTimes, isBest];
+        lines = {statusText, ...
+                 sprintf('Bästa startpunkt: %d', h.bestRunIndex), ...
                  sprintf('Bästa objektivvärde: %.8g', objectives(h.bestRunIndex)), ...
                  sprintf('Sparad resultatfil: %s', resultPath)};
         if isfield(h, 'outOfSample')
             r = h.outOfSample;
             lines{end+1} = sprintf('Out-of-sample log likelihood: %.4f', r.logLik);
             lines{end+1} = sprintf('Out-of-sample per dag: %.4f', r.perDay);
+            lines{end+1} = sprintf('Out-of-sample per observation: %.4f', r.perObs);
+            lines{end+1} = sprintf('Optimering log likelihood: %.4f', r.optimizeLogLik);
+            lines{end+1} = sprintf('Optimering per dag: %.4f', r.optimizePerDay);
+            lines{end+1} = sprintf('Optimering per observation: %.4f', r.optimizePerObs);
             lines{end+1} = sprintf('Period: %s till %s', ...
                 datestr(r.outOfSampleStart, 'yyyy-mm-dd'), ...
                 datestr(r.outOfSampleEnd, 'yyyy-mm-dd'));

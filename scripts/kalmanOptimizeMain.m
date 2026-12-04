@@ -172,8 +172,11 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         % A perturbed start can give an invalid objective; skip that run.
         fprintf('Run %d: the start point gives a non-finite objective; skipped.\n', runIndex);
         save_progress(runIndex, history, x, -Inf, true);
+        elapsedSeconds = toc(runTimer);
         result = struct('xInit', x0, 'xFinal', x0, 'fFinal', -Inf, 'gFinal', g, ...
-            'history', history, 'evalHist', {{}}, 'iterations', 0, 'degreeLogFile', '');
+            'history', history, 'evalHist', {{}}, 'iterations', 0, ...
+            'elapsedSeconds', elapsedSeconds, 'stopReason', 'invalid_start', ...
+            'degreeLogFile', '');
         return;
     end
     D = [];           % All orthogonal search directions
@@ -182,6 +185,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     degreeLog = init_degree_log(config, periods, runIndex);
     iter = 1;
     stalls = 0;
+    stopReason = 'max_iterations';
 
     extensionOpts = select_extension_opts(config);
 
@@ -259,6 +263,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             if stalls >= 3
                 fprintf('Stopping: x has not changed in %d consecutive iterations.\n', ...
                     stalls);
+                stopReason = 'stalled';
                 break;
             end
         else
@@ -266,6 +271,11 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         end
 
         if fulfills_stop_criterion(g, iter, maxIter)
+            if norm(g) < 1e-7
+                stopReason = 'converged';
+            else
+                stopReason = 'max_iterations';
+            end
             break;
         end
         
@@ -282,10 +292,12 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     result.history = history;
     result.evalHist = evalHist;
     result.iterations = iter;
+    result.stopReason = stopReason;
     result.degreeLogFile = degreeLog.file;
 
     % Timer för varje startpunkt
     elapsed = toc(runTimer);
+    result.elapsedSeconds = elapsed;
     hours = floor(elapsed / 3600);
     minutes = floor(mod(elapsed, 3600) / 60);
     seconds = mod(elapsed, 60);
@@ -636,7 +648,9 @@ function r = run_record(res)
     h = res.history;
     r = struct('xInit', h.xInit, 'x', res.xFinal, 'f', res.fFinal, ...
                'iterations', res.iterations, 'xs', h.xs, 'fvals', h.fvals, ...
-               'normOfgrads', h.normOfgrads, 'stepSizes', h.stepSizes, 'done', true);
+               'normOfgrads', h.normOfgrads, 'stepSizes', h.stepSizes, ...
+               'elapsedSeconds', res.elapsedSeconds, ...
+               'stopReason', res.stopReason, 'done', true);
 end
 
 function init_progress(numStarts, K, varInd, periods)
