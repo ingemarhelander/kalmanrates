@@ -27,8 +27,9 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %          efter minEvals punkter; standard 1, alltså direkt),
 %        - maximum ligger närmare än dMin*alphaMax en redan mätt punkt,
 %        - maxEvals punkter är utvärderade.
-% Returnerar den giltiga punkten med störst F (alpha = 0 om ingen var
-% bättre än startpunkten).
+% Returnerar den nya giltiga punkten med störst F, även om ingen är bättre
+% än startpunkten (då den minst dåliga, och F minskar). alpha = 0 bara om
+% ingen punkt mättes (dF/dalpha(0) <= 0).
 %
 % Utskrift (bara om verbose = 1): en tabellrad per punkt (alpha, F-F0, dF/dalpha, grad, nästa
 % alpha, varför), sist varför sökningen stoppade och vilken punkt som valdes.
@@ -230,9 +231,15 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         evals.base = base;
     end
 
-    % Returnera punkten med störst uppmätt F bland alla (nu giltiga) punkter.
-    % Startpunkten är med, så utan förbättring returneras den.
-    [~, j] = max(evals.F);
+    % Returnera punkten med störst uppmätt F bland de nya (giltiga) punkterna,
+    % utan startpunkten: är ingen bättre än F0 tas den minst dåliga, så att
+    % x alltid flyttar sig (F kan då minska; kalmanOptimizeMain sparar den
+    % bästa punkten). Startpunkten returneras bara när ingen punkt mättes.
+    j = 1;
+    if numel(evals.F) > 1
+        [~, j] = max(evals.F(2:end));
+        j = j + 1;
+    end
     alpha = evals.A(j);
     xNew = evals.X(:, j);
     fNew = evals.F(j);
@@ -249,10 +256,13 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     if nInvalid > 0
         invalidNote = sprintf(', %d ogiltiga', nInvalid);
     end
-    if alpha > 0
+    if j == 1
+        chosen = 'valt startpunkten (ingen punkt mätt)';
+    elseif fNew > f
         chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', evals.nr(j), alpha, fNew - f);
     else
-        chosen = 'valt startpunkten (ingen förbättring)';
+        chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e (ingen förbättring, minst dåliga)', ...
+                         evals.nr(j), alpha, fNew - f);
     end
     if v
         fprintf('  Stopp efter %d %s%s: %s\n', n, word, invalidNote, evals.reason);

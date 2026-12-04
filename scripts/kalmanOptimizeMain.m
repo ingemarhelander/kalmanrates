@@ -182,6 +182,9 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     degreeLog = init_degree_log(config, periods, runIndex);
     iter = 1;
     stalls = 0;
+    % Bästa punkten hittills. Linjesökningen tar den minst dåliga punkten
+    % när ingen är bättre, så F kan minska och x är inte alltid bäst.
+    xBest = x;  fBest = f;  gBest = g;
 
     while true
         history = update_history(history, x, f, g);
@@ -248,6 +251,10 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             end
         end
 
+        if f > fBest
+            xBest = x;  fBest = f;  gBest = g;
+        end
+
         if isequal(x, xStart)
             stalls = stalls + 1;
             if stalls >= 3
@@ -269,10 +276,15 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     history = update_history(history, x, f, g); % final point, so the plot ends at fFinal
     save_progress(runIndex, history, x, f, true);
 
+    % Resultatet är den bästa punkten, inte nödvändigtvis den sista
+    if fBest > f
+        fprintf('Run %d: the last point is not the best; returning the best, f = %.6f (last %.6f).\n', ...
+            runIndex, fBest, f);
+    end
     result.xInit = x0;
-    result.xFinal = x;
-    result.fFinal = f;
-    result.gFinal = g;
+    result.xFinal = xBest;
+    result.fFinal = fBest;
+    result.gFinal = gBest;
     result.history = history;
     result.evalHist = evalHist;
     result.iterations = iter;
