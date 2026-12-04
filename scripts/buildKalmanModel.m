@@ -15,6 +15,11 @@ run(fullfile(fileparts(mfilename('fullpath')), '..', 'setupPaths.m'));
 config = readConfig(fullfile(fileparts(mfilename('fullpath')), 'kalmanOptimizeMain.config'));
 buildPeriods = experimentPeriods(config);
 preFiltration = isfield(config, 'pre_filtration') && config.pre_filtration;
+if preFiltration && exist('kalmanPrefilterPca', 'file') == 0
+  error('kalmanrates:MissingPrefilter', ...
+        ['pre_filtration is enabled, but kalmanPrefilterPca is not available on the MATLAB path. ' ...
+         'Set pre_filtration false in kalmanOptimizeMain.config.']);
+end
 if ~buildPeriods.hasInsample
   error('kalmanrates:InvalidPeriods', ...
         'Set insample_start and insample_end in kalmanOptimizeMain.config to build a model.');
@@ -37,11 +42,27 @@ fprintf('Saved %s: %d days, %s to %s, PCA on days before %s\n', modelPath, K.nt,
 
 if (preFiltration == 1)
   prefilterResult = kalmanPrefilterPca(K, KI.times);
+  if size(prefilterResult.curves, 2) ~= numel(prefilterResult.times) || ...
+          numel(prefilterResult.zDenoised) ~= numel(prefilterResult.times)
+    error('kalmanrates:InvalidPrefilterResult', ...
+          'Filtered curves and quotes must contain one result per date.');
+  end
 
   curveData = load(dataPath('EUR100.mat'), ...
       'times', 'fH', 'piH', 'firstDates', 'lastDates');
   [dateFound, curveRows] = ismember(floor(prefilterResult.times), floor(curveData.times));
+  if ~all(dateFound)
+    missingDate = prefilterResult.times(find(~dateFound, 1));
+    error('kalmanrates:DateAlignment', ...
+          'No EUR100 curve data found for filtered date %s.', ...
+          datestr(floor(missingDate), 'yyyy-mm-dd'));
+  end
   nFilteredTenors = size(prefilterResult.curves, 1);
+  if nFilteredTenors > size(curveData.fH, 2)
+    error('kalmanrates:ModelAlignment', ...
+          'The filtered curve has %d tenors, but EUR100 contains only %d.', ...
+          nFilteredTenors, size(curveData.fH, 2));
+  end
   curveData.fH(curveRows, 1:nFilteredTenors) = prefilterResult.curves';
 
   filteredCurveDataFile = 'EUR100_prefiltered.mat';
