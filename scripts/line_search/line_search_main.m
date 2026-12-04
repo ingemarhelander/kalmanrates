@@ -5,7 +5,7 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 % kalmanOptimizeMain kan välja mellan dem.
 %
 % Gång:
-%   0. Är dF/dalpha(0) <= 0 pekar d inte uppåt: returnera startpunkten.
+%   0. Sökningen körs även när dF/dalpha(0) <= 0 (d pekar inte uppåt).
 %   1. alpha ligger alltid i (0, 1]. Riktningen d är redan skalad så att
 %      alpha = 1 inte går förbi någon variansgräns (find_search_direction
 %      och denoise), så här finns ingen gränskontroll. Första punkten
@@ -29,7 +29,7 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %        - maxEvals punkter är utvärderade.
 % Returnerar den nya giltiga punkten med störst F, även om ingen är bättre
 % än startpunkten (då den minst dåliga, och F minskar). alpha = 0 bara om
-% ingen punkt mättes (dF/dalpha(0) <= 0).
+% ingen giltig punkt mättes.
 %
 % Utskrift (bara om verbose = 1): en tabellrad per punkt (alpha, F-F0, dF/dalpha, grad, nästa
 % alpha, varför), sist varför sökningen stoppade och vilken punkt som valdes.
@@ -106,16 +106,9 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
                 'nr', 'alpha', 'F-F0', 'dF/dalpha', 'grad', 'nästa', 'varför');
     end
 
-    % Inget steg längs d kan ge högre F: hoppa över loopen och returnera
-    % startpunkten
-    nLoop = opts.maxEvals;
-    if ~(S0 > 0)
-        nLoop = 0;
-        stop = true;
-        evals.reason = 'dF/dalpha(0) <= 0, d är ingen uppåtriktning';
-    end
-
-    for k = 1:nLoop
+    % Sökningen körs även när dF/dalpha(0) <= 0 (d är ingen uppåtriktning):
+    % gradienten kan vara fel, och annars väljs den minst dåliga punkten.
+    for k = 1:opts.maxEvals
         % De förvalda punkterna mäts först, sedan bestämmer polynomet
         if (isSimple==1) && (numel(alphas) >= opts.maxLineSearch) % Observera att alphas innehåller startpunkten, så maxLineSearch = 10 ger 9 utvärderingar
             evals.reason = sprintf('numel(alphas) = %d', opts.maxLineSearch);
@@ -234,7 +227,8 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     % Returnera punkten med störst uppmätt F bland de nya (giltiga) punkterna,
     % utan startpunkten: är ingen bättre än F0 tas den minst dåliga, så att
     % x alltid flyttar sig (F kan då minska; kalmanOptimizeMain sparar den
-    % bästa punkten). Startpunkten returneras bara när ingen punkt mättes.
+    % bästa punkten). Startpunkten returneras bara när ingen giltig punkt
+    % mättes.
     j = 1;
     if numel(evals.F) > 1
         [~, j] = max(evals.F(2:end));
@@ -257,7 +251,7 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
         invalidNote = sprintf(', %d ogiltiga', nInvalid);
     end
     if j == 1
-        chosen = 'valt startpunkten (ingen punkt mätt)';
+        chosen = 'valt startpunkten (ingen giltig punkt mätt)';
     elseif fNew > f
         chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', evals.nr(j), alpha, fNew - f);
     else
