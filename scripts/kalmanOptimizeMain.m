@@ -1,7 +1,7 @@
 %% 
 % kalmanOptimizeMain.m
-% Gradient ascent for the Kalman objective, with polynomial line search
-% (line_search_main) or backtracking (line_search), chosen in the config.
+% Gradient ascent for the Kalman objective, with strong-Wolfe, polynomial,
+% or backtracking line search chosen in the config.
 % Local functions at the end of the file (requires MATLAB R2016b or later).
 
 %% ------------------------------ Main ------------------------------------
@@ -140,7 +140,20 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         [D, B] = store_direction(D, d, noisy_size);
 
         xStart = x;
+<<<<<<< Updated upstream
         if size(D, 2) < noisy_size
+=======
+        % Steepest descent if requested in the config; otherwise CG and denoising.
+        if strcmpi(config.searchDirection, 'SD')
+            normalizeDirection = any(strcmpi(config.lineSearch, ...
+                {'polynomial', 'strongWolfe'}));
+            d = find_sd_direction(x, g, xLbd, normalizeDirection);
+            [alpha, xNew, fNew, gNew, evals] = ...
+                lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
+            degreeLog = store_degree_log(degreeLog, evals, iter, false);
+            history.stepSizes(end + 1, 1) = alpha;
+            if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'SD'); end
+>>>>>>> Stashed changes
             print_iteration(iter, alpha, f, fNew, g, gNew, evals);
             [x, f, g] = update_step(xNew, fNew, gNew);
         else
@@ -206,13 +219,11 @@ function stop = fulfills_stop_criterion(g, iter, maxIter)
 end
 
 function lineSearchFcn = select_line_search(config)
-% Returns the line search chosen by config.lineSearch (default polynomial).
-% Keys beginning with ls_ are passed, without the prefix, as options to the
-% polynomial line search (see line_search_main). The variance bounds are
-% handled by find_search_direction and denoise, which scale d so that
-% alpha = 1 is feasible.
+% Returns the configured line search (default strongWolfe).
+% ls_ settings belong to the polynomial method; sw_ settings belong to
+% strong-Wolfe. Search directions are scaled so alpha = 1 is feasible.
 
-    method = 'polynomial';
+    method = 'strongWolfe';
     if isfield(config, 'lineSearch')
         method = config.lineSearch;
     end
@@ -227,17 +238,67 @@ function lineSearchFcn = select_line_search(config)
 
     switch lower(method)
         case 'polynomial'
+<<<<<<< Updated upstream
             lineSearchFcn = @(x, f, g, d, K, mu, varInd) ...
                 line_search_main(x, f, g, d, K, mu, varInd, lsOpts);
+=======
+            extOpts = select_extension_opts(config);   % [] om ext_enable 0
+            lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
+                line_search_main(x, f, g, d, K, mu, varInd, lsOpts, isSimple, extOpts);
+        case 'strongwolfe'
+            swOpts = select_strong_wolfe_opts(config);
+            if isfield(config, 'ext_enable') && config.ext_enable ~= 0
+                warning('kalmanOptimizeMain:StrongWolfeIgnoresExtension', ...
+                    'Polynomial extension settings are ignored by strong-Wolfe line search.');
+            end
+            lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
+                run_strong_wolfe_search(x, f, g, d, K, mu, varInd, ...
+                isSimple, swOpts, lsOpts);
+>>>>>>> Stashed changes
         case 'backtracking'
             if ~isempty(fieldnames(lsOpts))
                 warning('ls_ options are ignored by the backtracking line search.');
             end
             lineSearchFcn = @line_search;
         otherwise
-            error('Unknown lineSearch in config: %s (use polynomial or backtracking)', method);
+            error('Unknown lineSearch in config: %s (use strongWolfe, polynomial, or backtracking)', method);
     end
     fprintf('Line search: %s\n', lower(method));
+end
+
+function opts = select_strong_wolfe_opts(config)
+% Read only strong-Wolfe options, so polynomial ls_ settings are not passed
+% to the strong-Wolfe implementation.
+    opts = struct();
+    shared = {'alphaMin', 'maxEvals'};
+    specific = {'c1', 'c2', 'alphaMax', 'growthFactor', 'zoomGuard'};
+    for k = 1:numel(shared)
+        name = shared{k};
+        key = ['ls_' name];
+        if isfield(config, key)
+            opts.(name) = config.(key);
+        end
+    end
+    for k = 1:numel(specific)
+        name = specific{k};
+        key = ['sw_' name];
+        if isfield(config, key)
+            opts.(name) = config.(key);
+        end
+    end
+end
+
+function [alpha, xNew, fNew, gNew, evals] = run_strong_wolfe_search( ...
+        x, f, g, d, K, mu, varInd, isSimple, swOpts, lsOpts)
+% The simple CG search supplies samples to denoise rather than taking a step.
+% Preserve its wider sample set; use strong-Wolfe for steps that are applied.
+    if isSimple == 1
+        [alpha, xNew, fNew, gNew, evals] = ...
+            line_search_main(x, f, g, d, K, mu, varInd, lsOpts, 1, []);
+    else
+        [alpha, xNew, fNew, gNew, evals] = ...
+            line_search_strong_wolfe(x, f, g, d, K, mu, varInd, swOpts);
+    end
 end
 
 function print_iteration(iter, alpha, f, fNew, g, gNew, evals)
