@@ -47,7 +47,7 @@ noisy_size = config.noisy_size; % Dimension of noisy subspace
 plotLive = isfield(config, 'plot_live') && config.plot_live ~= 0;
 periods = experimentPeriods(config); % In-sample, optimization and out-of-sample periods
 
-[K, varInd, xLbd, x, data, resume] = setup_problem(periods, config, preFiltration);
+[K, varInd, xLbd, x, data, resume] = setup_problem(periods, config);
 lineSearchFcn = select_line_search(config); % Line search method and its options
 
 % Multistart settings; missing rows give a single run from the usual start.
@@ -498,12 +498,7 @@ function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, preFiltrati
 % optimization days; data holds the whole model for the out-of-sample
 % evaluation. resume is [] unless start_point is resume (see load_resume).
 
-    modelFile = periods.modelFile;
-    if preFiltration
-        [modelFolder, modelName, modelExtension] = fileparts(modelFile);
-        modelFile = fullfile(modelFolder, [modelName '_prefiltered' modelExtension]);
-    end
-    [K, times, ricAll, KI] = loadKalmanModel(modelFile);
+    [K, times, ricAll, KI] = loadKalmanModel(periods.modelFile);
     check_model_periods(KI, periods);
     optimizeIdx = selectDays(times, periods.insampleStart, periods.insampleEnd);
     resumeContext = optimizerResumeContext(periods, config);
@@ -524,31 +519,12 @@ function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, preFiltrati
         case 'init'
             fprintf('Start point: the model''s own start parameters\n');
         case 'saved'
-            if preFiltration
-                warning('kalmanrates:SavedStartPointIgnored', ...
-                        ['Ignoring kalmanXoptAll.mat for the pre-filtered model: ' ...
-                         'its parameters use the original PCA basis.']);
-                fprintf('Start point: pre-filtered model''s own start parameters\n');
-            else
-                S = load(dataPath('kalmanXoptAll.mat'), 'xOptAll');
-                xOpt = S.xOptAll(:,1);
-                if numel(xOpt) ~= EfVecInd(end)
-                    error('kalmanrates:ModelAlignment', ...
-                          ['kalmanXoptAll.mat has %d parameters but the model needs %d. ' ...
-                           'Use start_point init for this model.'], numel(xOpt), EfVecInd(end));
-                end
-                if periods.hasInsample
-                    warning('kalmanrates:NotOutOfSample', ...
-                            ['start_point saved: kalmanXoptAll.mat was not fitted on the ' ...
-                             'in-sample days only, so the evaluation may not be out of sample.']);
-                end
-                K.thetaF = xOpt(thetaFInd);
-                K.Sigmaw = xOpt(SigmawInd);
-                K.Sigmav = xOpt(SigmavInd);
-                K.ax     = xOpt(axInd);
-                K.Sigma0 = xOpt(Sigma0Ind);
-                K.Ef(:)  = xOpt(EfVecInd);
-                fprintf('Start point: kalmanXoptAll.mat\n');
+            S = load(dataPath('kalmanXoptAll.mat'), 'xOptAll');
+            xOpt = S.xOptAll(:,1);
+            if numel(xOpt) ~= EfVecInd(end)
+                error('kalmanrates:ModelAlignment', ...
+                      ['kalmanXoptAll.mat has %d parameters but the model needs %d. ' ...
+                       'Use start_point init for this model.'], numel(xOpt), EfVecInd(end));
             end
             if periods.hasInsample
                 warning('kalmanrates:NotOutOfSample', ...
@@ -565,7 +541,7 @@ function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, preFiltrati
         case 'data'
             K = data_start_point(K, optimizeIdx);
         case 'resume'
-            [K, resume] = load_resume(K, periods, config, resumeContext);
+            [K, resume] = load_resume(K, periods, config);
     end
 
 
