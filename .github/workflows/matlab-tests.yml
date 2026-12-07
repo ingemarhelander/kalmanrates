@@ -39,6 +39,8 @@ jobs:
               'tests/testFindStepLength.m'
               'tests/testFindStepLengthNewton.m'
               'tests/testKalmanOptimizeSweep.m'
+              'tests/testOptimizerMultistartResume.m'
+              'tests/testOptimizerSweepResults.m'
               'tests/testDataSelection.m'
               'tests/testExperimentPeriods.m'
             };

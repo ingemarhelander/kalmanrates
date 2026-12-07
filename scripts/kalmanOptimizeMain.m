@@ -102,7 +102,7 @@ end
 
 % Progress per start point is saved after every iteration in
 % data/kalmanOptimizeProgress.mat, so plots can show it before the run is done.
-init_progress(numStarts, K, varInd, periods);
+init_progress(numStarts, K, varInd, periods, data.resumeContext);
 
 results = cell(numStarts, 1);
 for k = 1:numStarts
@@ -136,7 +136,7 @@ history.runObjectives = scores;
 % f and ||g|| per iteration for every start, for the convergence plot in plots.m
 history.runs = cellfun(@(r) struct('fvals', r.history.fvals, ...
     'normOfgrads', r.history.normOfgrads), results);
-save_result(bestResult.xFinal, varInd, data.K, periods, history, results, resume);
+save_result(bestResult.xFinal, varInd, data.K, periods, history, results, resume, data.resumeContext);
 finish_progress(bestIndex);
 
 % Timer för hela körningen
@@ -154,7 +154,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         maxIter, config, lineSearchFcn, weights, periods, runIndex, plotLive, ...
         priorHistory)
 % priorHistory: the path so far of a resumed run ([] for a new run). Its
-% last point is x0, which the loop records again. The search directions
+% last point is x0 and is retained without rewriting. The search directions
 % (D, B) and evalHist are not saved, so a resumed run starts with the
 % gradient as its first direction.
 
@@ -163,10 +163,11 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
 
     x = x0;
     [f, g] = kalmanObj(x, K, mu, varInd);
-    if nargin < 14 || isempty(priorHistory)
+    hasPriorHistory = nargin >= 14 && ~isempty(priorHistory);
+    if ~hasPriorHistory
         history = init_history(x);
     else
-        history = drop_last_point(priorHistory);
+        history = priorHistory;
     end
     if ~(isfinite(f) && all(isfinite(g)))
         % A perturbed start can give an invalid objective; skip that run.
@@ -185,9 +186,34 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     % Bästa punkten hittills. Linjesökningen tar den minst dåliga punkten
     % när ingen är bättre, så F kan minska och x är inte alltid bäst.
     xBest = x;  fBest = f;  gBest = g;
+    % A resumed search continues from the last iterate, but its optimum may
+    % be earlier in the retained path. Old files do not store gradients, so
+    % reevaluate improving candidates to keep xBest, fBest and gBest aligned.
+    candidates = find(isfinite(history.fvals));
+    [~, order] = sort(history.fvals(candidates), 'descend');
+    for candidateIndex = 1:numel(order)
+        j = candidates(order(candidateIndex));
+        if history.fvals(j) <= fBest
+            break;
+        end
+        xPrior = history.xs(:, j);
+        if any(~isfinite(xPrior)) || any(xPrior < xLbd)
+            continue;
+        end
+        [fPrior, gPrior] = kalmanObj(xPrior, K, mu, varInd);
+        if isfinite(fPrior) && all(isfinite(gPrior))
+            if fPrior > fBest
+                xBest = xPrior; fBest = fPrior; gBest = gPrior;
+            end
+        end
+    end
 
     while true
-        history = update_history(history, x, f, g);
+        % The saved endpoint is already recorded. Reevaluation supplies the
+        % current search state, without replacing any historical observation.
+        if iter > 1 || ~hasPriorHistory
+            history = update_history(history, x, f, g);
+        end
         save_progress(runIndex, history, x, f, false);
 
         xStart = x;
@@ -272,7 +298,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         iter = iter + 1;
     end
 
-    history = update_history(history, x, f, g); % final point, so the plot ends at fFinal
+    history = update_history(history, x, f, g); % last iterate; returned optimum may be earlier
     save_progress(runIndex, history, x, f, true);
 
     % Resultatet är den bästa punkten, inte nödvändigtvis den sista
@@ -472,6 +498,7 @@ function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config)
     [K, times, ricAll, KI] = loadKalmanModel(periods.modelFile);
     check_model_periods(KI, periods);
     optimizeIdx = selectDays(times, periods.insampleStart, periods.insampleEnd);
+    resumeContext = optimizerResumeContext(periods, config);
     resume = [];
 
     % Index ranges of each parameter block in the full parameter vector
@@ -511,7 +538,7 @@ function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config)
         case 'data'
             K = data_start_point(K, optimizeIdx);
         case 'resume'
-            [K, resume] = load_resume(K, periods, config);
+            [K, resume] = load_resume(K, periods, config, resumeContext);
     end
 
     % Which variables to optimize
@@ -561,7 +588,7 @@ function [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config)
 
     % Keep the whole model (now holding the start parameters) for the
     % out-of-sample evaluation
-    data = struct('K', K, 'times', times);
+    data = struct('K', K, 'times', times, 'resumeContext', resumeContext);
     K = subsetKalmanModel(K, optimizeIdx);
     fprintf('Optimization data: %d days, %s to %s\n', numel(optimizeIdx), ...
             datestr(floor(times(optimizeIdx(1))), 'yyyy-mm-dd'), datestr(floor(times(optimizeIdx(end))), 'yyyy-mm-dd'));
@@ -601,7 +628,7 @@ function print_out_of_sample(r)
         r.optimizeLogLik, r.optimizeDays, r.optimizePerDay, r.optimizePerObs);
 end
 
-function save_result(x, varInd, K, periods, history, results, resume)
+function save_result(x, varInd, K, periods, history, results, resume, resumeContext)
 % Saves the run in data/kalmanOptimizeResult.mat for plotOutOfSample, and
 % a copy named by the time, data/kalmanOptimizeResult_<yyyy-mm-dd_HHMMSS>.mat,
 % that later runs do not overwrite. K is the whole model holding the start
@@ -609,8 +636,8 @@ function save_result(x, varInd, K, periods, history, results, resume)
 % storeParamVec takes them); x of a run fills varInd of xBase.
 %
 % runs(k) holds the whole path of run k: xs (one column per iteration),
-% fvals, normOfgrads and stepSizes. start_point resume continues from
-% runs(k).x (see load_resume).
+% fvals, normOfgrads and stepSizes. x/f/g describe the best point. Resume
+% continues from xs(:,end), or x for older files without a recorded path.
 
     result.xBase = [K.thetaF ; K.Sigmav ; K.Sigmaw ; K.ax ; K.Sigma0 ; K.Ef(:)];
     result.xStart = result.xBase;
@@ -622,6 +649,7 @@ function save_result(x, varInd, K, periods, history, results, resume)
     result.modelFile = periods.modelFile;
     result.history = history;
     result.runs = cellfun(@run_record, results);
+    result.resumeContext = resumeContext;
     result.resumedFrom = [];
     if ~isempty(resume)
         result.resumedFrom = struct('file', resume.file, 'runs', resume.runIndex);
@@ -639,12 +667,12 @@ end
 function r = run_record(res)
 % The path of one run, as stored in result.runs and read by load_resume.
     h = res.history;
-    r = struct('xInit', h.xInit, 'x', res.xFinal, 'f', res.fFinal, ...
+    r = struct('xInit', h.xInit, 'x', res.xFinal, 'f', res.fFinal, 'g', res.gFinal, ...
                'iterations', res.iterations, 'xs', h.xs, 'fvals', h.fvals, ...
                'normOfgrads', h.normOfgrads, 'stepSizes', h.stepSizes, 'done', true);
 end
 
-function init_progress(numStarts, K, varInd, periods)
+function init_progress(numStarts, K, varInd, periods, resumeContext)
 % Starts data/kalmanOptimizeProgress.mat for this run. plots.m reads it
 % while finished is false, so the convergence of every start point can be
 % plotted before the run is done (or after it was stopped with Ctrl+C).
@@ -657,6 +685,7 @@ function init_progress(numStarts, K, varInd, periods)
     p.modelFile = periods.modelFile;
     p.periods = periods;
     p.varInd = varInd;
+    p.resumeContext = resumeContext;
     % Whole parameter vector with the start values; x of a run fills varInd
     p.xBase = [K.thetaF ; K.Sigmav ; K.Sigmaw ; K.ax ; K.Sigma0 ; K.Ef(:)];
     % xs is the whole path (one column per iteration), so a stopped run can
@@ -742,17 +771,6 @@ function history = update_history(history, x, f, g)
     history.grads(:, end+1) = g;
 end
 
-function history = drop_last_point(history)
-% A resumed path without its last point, which run_single_start records
-% again as the first point of the continued run.
-    keep = 1:numel(history.fvals) - 1;
-    history.fvals = history.fvals(keep);
-    history.normOfgrads = history.normOfgrads(keep);
-    history.normOftravelledDistances = history.normOftravelledDistances(keep);
-    history.xs = history.xs(:, keep);
-    history.grads = history.grads(:, keep);
-end
-
 function K = data_start_point(K, optimizeIdx)
 % start_point data: start values set by the scale of the data on the
 % optimization days, so they do not depend on the unit of the quotes.
@@ -817,7 +835,7 @@ function K = data_start_point(K, optimizeIdx)
             mat2str(K.ax(1:np).', 3));
 end
 
-function [K, resume] = load_resume(K, periods, config)
+function [K, resume] = load_resume(K, periods, config, resumeContext)
 % start_point resume: continues runs saved by kalmanOptimizeMain.
 %   resume_file  file in data/ (or a full path): kalmanOptimizeResult.mat
 %                (default), a copy kalmanOptimizeResult_<time>.mat, or
@@ -842,6 +860,22 @@ function [K, resume] = load_resume(K, periods, config)
               '%s was optimized with model %s, but the config gives %s.', ...
               file, S.modelFile, periods.modelFile);
     end
+    if isfield(S, 'resumeContext')
+        if ~isequaln(S.resumeContext, resumeContext)
+            error('kalmanrates:ResumeMismatch', ...
+                'Resume requires unchanged model data, objective implementation, mu and in-sample period.');
+        end
+    else
+        allowUnverified = isfield(config, 'resume_allow_unverified') && ...
+            isequal(config.resume_allow_unverified, 1);
+        if ~allowUnverified
+            error('kalmanrates:ResumeUnverified', ...
+                ['This older file has no objective/data fingerprint. Verify compatibility, then ' ...
+                 'set resume_allow_unverified 1 to explicitly allow legacy resume.']);
+        end
+        warning('kalmanrates:ResumeUnverified', ...
+            'Legacy resume: unchanged data, objective and mu cannot be verified.');
+    end
     xBase = [K.thetaF ; K.Sigmav ; K.Sigmaw ; K.ax ; K.Sigma0 ; K.Ef(:)];
     if numel(S.xBase) ~= numel(xBase)
         error('kalmanrates:ResumeMismatch', '%s has %d parameters, the model %d.', ...
@@ -852,6 +886,15 @@ function [K, resume] = load_resume(K, periods, config)
     % Runs that have a point to continue from
     f = arrayfun(@(r) r.f, S.runs(:)');
     ok = find(arrayfun(@(r) ~isempty(r.x), S.runs(:)') & isfinite(f));
+    % Progress x/f describe the last iterate. Rank resumable runs by their
+    % best finite historical score, as finished result files already do.
+    for k = ok
+        r = S.runs(k);
+        if isfield(r, 'xs') && ~isempty(r.xs) && isfield(r, 'fvals')
+            valid = isfinite(r.fvals(:)) & all(isfinite(r.xs), 1)';
+            if any(valid), f(k) = max(f(k), max(r.fvals(valid))); end
+        end
+    end
     which = 'all';
     if isfield(config, 'resume_runs'), which = config.resume_runs; end
     if ischar(which) || isstring(which)
@@ -882,16 +925,16 @@ function [K, resume] = load_resume(K, periods, config)
     resume.histories = cell(numel(runIndex), 1);
     for k = 1:numel(runIndex)
         r = S.runs(runIndex(k));
-        resume.X(:, k) = r.x;
         resume.histories{k} = resumed_history(r);
+        resume.X(:, k) = resume.histories{k}.xs(:, end);
     end
 end
 
 function h = resumed_history(r)
-% History of a saved run, in the form update_history builds, ending in r.x.
+% Recorded path, independent of whether r.x is its best or last point.
     xs = [];
     if isfield(r, 'xs'), xs = r.xs; end
-    if isempty(xs) || ~isequal(xs(:, end), r.x)
+    if isempty(xs)
         xs = r.x;                         % older file: only the last point
         fvals = r.f;  normOfgrads = NaN;
     else
@@ -904,7 +947,9 @@ function h = resumed_history(r)
     h.normOfgrads = normOfgrads;
     h.normOftravelledDistances = sqrt(sum((xs - xInit).^2, 1)).';
     h.stepSizes = [];
-    if isfield(r, 'stepSizes'), h.stepSizes = r.stepSizes(:); end
+    if isfield(r, 'stepSizes') && isfield(r, 'xs') && ~isempty(r.xs)
+        h.stepSizes = r.stepSizes(:);
+    end
     h.xs = xs;
     h.grads = nan(size(xs));              % gradients are not saved per run
 end
