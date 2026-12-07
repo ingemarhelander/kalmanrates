@@ -127,9 +127,19 @@ fprintf('\nBest objective: %.8g from run %d\n', bestScore, bestIndex);
 
 history = bestResult.history;
 if ~isempty(periods.outOfSampleStart)
-    history.outOfSample = evaluateOutOfSample( ...
-        data.K, data.times, bestResult.xFinal, varInd, periods);
+    % Out-of-sample at the start and end point of every run.
+    % history.xInit is the original start, also for resumed runs.
+    oosRuns = struct('start', cell(numStarts, 1), 'final', cell(numStarts, 1));
+    for k = 1:numStarts
+        oosRuns(k).start = evaluateOutOfSample( ...
+            data.K, data.times, results{k}.history.xInit, varInd, periods);
+        oosRuns(k).final = evaluateOutOfSample( ...
+            data.K, data.times, results{k}.xFinal, varInd, periods);
+    end
+    history.outOfSample = oosRuns(bestIndex).final;
+    history.outOfSampleRuns = oosRuns;
     print_out_of_sample(history.outOfSample);
+    print_out_of_sample_runs(oosRuns, bestIndex);
 end
 history.bestRunIndex = bestIndex;
 history.runObjectives = scores;
@@ -626,6 +636,23 @@ function print_out_of_sample(r)
         r.logLik, r.nDays, r.perDay, r.perObs);
     fprintf('  Optimization:  log likelihood %14.4f, %4d days, per day %10.4f, per observation %8.4f\n', ...
         r.optimizeLogLik, r.optimizeDays, r.optimizePerDay, r.optimizePerObs);
+end
+
+function print_out_of_sample_runs(oosRuns, bestIndex)
+% Log likelihood per day at the start and end point of every run, for the
+% optimization period (in-sample) and the out-of-sample period.
+    fprintf('\nLog likelihood per day, start -> end point of each run:\n');
+    fprintf('  %4s  %12s %12s %10s   %12s %12s %10s\n', 'Run', ...
+        'IS start', 'IS end', 'IS diff', 'OOS start', 'OOS end', 'OOS diff');
+    for k = 1:numel(oosRuns)
+        s = oosRuns(k).start;  e = oosRuns(k).final;
+        mark = ' ';
+        if k == bestIndex, mark = '*'; end
+        fprintf('  %3d%s  %12.4f %12.4f %10.4f   %12.4f %12.4f %10.4f\n', k, mark, ...
+            s.optimizePerDay, e.optimizePerDay, e.optimizePerDay - s.optimizePerDay, ...
+            s.perDay, e.perDay, e.perDay - s.perDay);
+    end
+    fprintf('  (* best run; IS = optimization period, OOS = out-of-sample)\n');
 end
 
 function save_result(x, varInd, K, periods, history, results, resume, resumeContext)
