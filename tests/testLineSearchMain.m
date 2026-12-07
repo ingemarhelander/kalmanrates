@@ -465,6 +465,33 @@ classdef testLineSearchMain < matlab.unittest.TestCase
             testCase.verifyEqual(xNew, x + alpha*dPrime, ...
                 'AbsTol', 1e-12);
         end
+
+        function parallelPresetPointsGiveSameResult(testCase)
+            % opts.KPool: de förvalda punkterna mäts i evaluate_points
+            % (parfor). Resultatet ska vara exakt detsamma som seriellt, för
+            % både vanlig (isSimple 0) och enkel (isSimple 1) sökning, med
+            % vanlig (alphaMin) och med kortad lista (maxLineSearch < 5).
+            K = deterministicObjective();
+            [f0, g0] = K([0; 0]);
+            cases = {struct(), 0; struct(), 1; struct('maxLineSearch', 3), 1; ...
+                     struct('maxEvals', 2), 0; struct('alphaMin', 1e-10), 0};
+            for i = 1:size(cases, 1)
+                opts = cases{i, 1};
+                isSimple = cases{i, 2};
+                [aS, xS, fS, gS, eS] = runQuiet([0; 0], f0, g0, [2; 0.5], K, opts, isSimple);
+                opts.KPool = struct('Value', K);
+                [aP, xP, fP, gP, eP] = runQuiet([0; 0], f0, g0, [2; 0.5], K, opts, isSimple);
+                msg = sprintf('fall %d', i);
+                testCase.verifyEqual(aP, aS, msg);
+                testCase.verifyEqual(xP, xS, msg);
+                testCase.verifyEqual(fP, fS, msg);
+                testCase.verifyEqual(gP, gS, msg);
+                testCase.verifyEqual(eP.A, eS.A, msg);
+                testCase.verifyEqual(eP.F, eS.F, msg);
+                testCase.verifyEqual(eP.G, eS.G, msg);
+                testCase.verifyEqual(eP.reason, eS.reason, msg);
+            end
+        end
     end
 end
 

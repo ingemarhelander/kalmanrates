@@ -45,7 +45,7 @@ plotLive = isfield(config, 'plot_live') && config.plot_live ~= 0;
 periods = experimentPeriods(config); % In-sample, optimization and out-of-sample periods
 
 [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config);
-lineSearchFcn = select_line_search(config); % Line search method and its options
+lineSearchFcn = select_line_search(config, K); % Line search method and its options
 
 % Multistart settings; missing rows give a single run from the usual start.
 if ~isfield(config, 'numStarts'), config.numStarts = 1; end
@@ -347,12 +347,13 @@ function stop = fulfills_stop_criterion(g, iter, maxIter)
     end
 end
 
-function lineSearchFcn = select_line_search(config)
+function lineSearchFcn = select_line_search(config, K)
 % Returns the line search chosen by config.lineSearch (default polynomial).
 % Keys beginning with ls_ are passed, without the prefix, as options to the
 % polynomial line search (see line_search_main). The variance bounds are
 % handled by find_search_direction and denoise, which scale d so that
-% alpha = 1 is feasible.
+% alpha = 1 is feasible. With parallel 1 the polynomial line search
+% evaluates its four preset points in parallel (see start_parallel).
 
     method = 'polynomial';
     if isfield(config, 'lineSearch')
@@ -370,6 +371,7 @@ function lineSearchFcn = select_line_search(config)
     switch lower(method)
         case 'polynomial'
             extOpts = select_extension_opts(config);   % [] om ext_enable 0
+            lsOpts.KPool = start_parallel(config, K);
             lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
                 line_search_main(x, f, g, d, K, mu, varInd, lsOpts, isSimple, extOpts);
         case 'backtracking'
@@ -382,6 +384,28 @@ function lineSearchFcn = select_line_search(config)
             error('Unknown lineSearch in config: %s (use polynomial or backtracking)', method);
     end
     fprintf('Line search: %s\n', lower(method));
+end
+
+function KPool = start_parallel(config, K)
+% parallel 1: starts (or reuses) a pool and sends K to the workers once, as
+% a parallel.pool.Constant. Returns [] (serial line search) when parallel
+% is 0 or missing, or when Parallel Computing Toolbox is not installed.
+    KPool = [];
+    if ~isfield(config, 'parallel') || ~isequal(config.parallel, 1)
+        return;
+    end
+    if isempty(ver('parallel')) || ~license('test', 'Distrib_Computing_Toolbox')
+        warning('kalmanrates:NoParallel', ...
+            'parallel 1, but Parallel Computing Toolbox is not installed: the line search runs serially.');
+        return;
+    end
+    pool = gcp('nocreate');
+    if isempty(pool)
+        % The line search evaluates 4 points at a time; more workers do not help.
+        pool = parpool('Processes', min(4, feature('numcores')));
+    end
+    KPool = parallel.pool.Constant(K);
+    fprintf('Parallel line search on %d workers\n', pool.NumWorkers);
 end
 
 function print_iteration(iter, alpha, f, fNew, g, gNew, evals)
