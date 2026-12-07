@@ -3,6 +3,8 @@ name: MATLAB Tests
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -29,8 +31,11 @@ jobs:
               'tests/testDataLimit.m'
               'tests/testLineSearchMain.m'
               'tests/testSelectPolyDegree.m'
+              'tests/testPolyFitDerivatives.m'
               'tests/test_denoise_quadratic_approximation.m'
               'tests/testFindSearchDirection.m'
+              'tests/testFindSdDirection.m'
+              'tests/testSdLineSearch.m'
               'tests/testFindStepLength.m'
               'tests/testFindStepLengthNewton.m'
               'tests/testKalmanOptimizeSweep.m'

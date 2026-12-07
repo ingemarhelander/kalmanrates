@@ -4,6 +4,13 @@ classdef testFindStepLengthNewton < matlab.unittest.TestCase
 %
 % Kör från projektroten med:  setupPaths; runtests('tests/testFindStepLengthNewton.m')
 
+    properties (TestParameter)
+        transformedMaximumCase = struct( ...
+            'projectPole', struct('pole', 1/0.99, 'peak', 0.9703), ...
+            'moderatePole', struct('pole', 2, 'peak', 0.3047), ...
+            'widePole', struct('pole', 100, 'peak', 0.3047));
+    end
+
     methods (TestClassSetup)
         function addPaths(testCase)
             testDir = fileparts(mfilename('fullpath'));
@@ -13,6 +20,16 @@ classdef testFindStepLengthNewton < matlab.unittest.TestCase
     end
 
     methods (Test)
+        function findsTransformedQuadraticMaximum(testCase, transformedMaximumCase)
+            c = transformedMaximumCase.pole;
+            peak = transformedMaximumCase.peak;
+            sPeak = -log(1-peak/c);
+            % p(t) = -(s(t)-sPeak)^2 has one exact maximum, at t=peak.
+            fit = struct('y', [-sPeak^2; 2*sPeak; -1], 'pole', c);
+            actual = find_step_length_newton(fit, 50, 1, 1e-3);
+            testCase.verifyEqual(actual, peak, 'AbsTol', 1e-10);
+        end
+
         function curvatureOfKnownPolynomial(testCase)
             % p = 1 + 2a + 3a^2 + 4a^3: p'' = 6 + 24a
             fit.y = [1; 2; 3; 4];
