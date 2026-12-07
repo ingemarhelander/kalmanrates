@@ -12,8 +12,9 @@
 
 run(fullfile(fileparts(mfilename('fullpath')), '..', 'setupPaths.m'));
 
-buildPeriods = experimentPeriods(readConfig( ...
-    fullfile(fileparts(mfilename('fullpath')), 'kalmanOptimizeMain.config')));
+config = readConfig(fullfile(fileparts(mfilename('fullpath')), 'kalmanOptimizeMain.config'));
+buildPeriods = experimentPeriods(config);
+preFiltration = isfield(config, 'pre_filtration') && config.pre_filtration;
 if ~buildPeriods.hasInsample
   error('kalmanrates:InvalidPeriods', ...
         'Set insample_start and insample_end in kalmanOptimizeMain.config to build a model.');
@@ -33,3 +34,35 @@ save(modelPath, 'K', 'KI', '-v7.3');
 fprintf('Saved %s: %d days, %s to %s, PCA on days before %s\n', modelPath, K.nt, ...
         datestr(floor(KI.times(1)), 'yyyy-mm-dd'), datestr(floor(KI.times(end)), 'yyyy-mm-dd'), ...
         datestr(KI.pcaCutoff, 'yyyy-mm-dd'));
+
+if (preFiltration == 1)
+  prefilterResult = kalmanPrefilterPca(K, KI.times);
+
+  curveData = load(dataPath('EUR100.mat'), ...
+      'times', 'fH', 'piH', 'firstDates', 'lastDates');
+  [dateFound, curveRows] = ismember(floor(prefilterResult.times), floor(curveData.times));
+  nFilteredTenors = size(prefilterResult.curves, 1);
+  curveData.fH(curveRows, 1:nFilteredTenors) = prefilterResult.curves';
+
+  filteredCurveDataFile = 'EUR100_prefiltered.mat';
+  save(dataPath(filteredCurveDataFile), '-struct', 'curveData', '-v7.3');
+
+  buildPeriods.curveDataFile = filteredCurveDataFile;
+  runReducedIrCurvesInit;
+  runReducedIrCurvesCls; % To redo the model with the new PCA
+
+  K.z = prefilterResult.zDenoised;
+  KI.insampleStart = buildPeriods.insampleStart;
+  KI.insampleEnd = buildPeriods.insampleEnd;
+  KI.pcaCutoff = outOfSampleStartDate;
+  KI.buildEnd = buildPeriods.buildEnd;
+  KI.preFiltration = true;
+  KI.curveDataFile = filteredCurveDataFile;
+
+  [modelFolder, modelName, modelExtension] = fileparts(buildPeriods.modelFile);
+  filteredModelFile = fullfile(modelFolder, ...
+      [modelName '_prefiltered' modelExtension]);
+  filteredModelPath = dataPath(filteredModelFile);
+  save(filteredModelPath, 'K', 'KI', '-v7.3');
+  fprintf('Saved pre-filtered model %s with PCA on denoised curves.\n', filteredModelPath);
+end
