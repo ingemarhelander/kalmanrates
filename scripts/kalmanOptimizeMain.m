@@ -58,6 +58,15 @@ end
 if ~isscalar(config.startPerturbation) || config.startPerturbation < 0
     error('startPerturbation must be a nonnegative scalar.');
 end
+if ~isfield(config, 'start_design'), config.start_design = 'perturb'; end
+if ~isfield(config, 'start_group_range'), config.start_group_range = 2; end
+config.start_design = lower(char(config.start_design));
+if ~any(strcmp(config.start_design, {'perturb', 'groups'}))
+    error('start_design must be perturb or groups.');
+end
+if ~isscalar(config.start_group_range) || config.start_group_range < 0
+    error('start_group_range must be a nonnegative scalar.');
+end
 rng(config.seed, 'twister');
 
 % start_point resume: every chosen run continues from its last point, with
@@ -76,25 +85,51 @@ fprintf('Number of start points: %d\n', numStarts);
 
 % The first run uses the configured start point; subsequent starts are
 % multiplicatively perturbed and projected onto the configured lower bounds.
-% If a perturbed point gives a non-finite objective, the perturbation is
-% halved (same random direction) until the objective is finite. Resumed
+%   perturb: x .* exp(startPerturbation * randn), each parameter on its own.
+%   groups:  in addition, every variance group (Sigmav, Sigmaw of the PCA
+%            factors, of the steps and of the contracts, Sigma0) is scaled
+%            by 10^(start_group_range * u), u in [-1, 1], with u spread over
+%            the starts by a Latin hypercube that keeps the points as far
+%            from each other and from the original start as possible.
+%            thetaF and ax get only the individual perturbation.
+% If a perturbed point gives a non-finite objective, the whole log-scale
+% change is halved (same direction) until the objective is finite. Resumed
 % runs are not perturbed.
 firstPerturbed = 2;
 if ~isempty(resume), firstPerturbed = numStarts + 1; end
+nPerturbed = numStarts - firstPerturbed + 1;
+groupNames = {'Sigmav', 'Sigmaw PCA', 'Sigmaw steps', 'Sigmaw contracts', 'Sigma0'};
+if strcmp(config.start_design, 'groups') && nPerturbed > 0
+    groups = parameter_groups(K, varInd);
+    groupDesign = spread_design(nPerturbed, numel(groupNames), 1000);
+    fprintf('Start design: groups, factor 10^[-%g, %g] per group (%s)\n', ...
+        config.start_group_range, config.start_group_range, strjoin(groupNames, ', '));
+end
 for k = firstPerturbed:numStarts
     z = randn(size(x));
-    s = config.startPerturbation;
+    logChange = config.startPerturbation .* z;
+    if strcmp(config.start_design, 'groups')
+        u = groupDesign(k - firstPerturbed + 1, :);
+        inGroup = groups > 0;
+        logChange(inGroup) = logChange(inGroup) + ...
+            config.start_group_range * log(10) * u(groups(inGroup)).';
+    end
+    c = 1;
     for attempt = 1:20
-        startPoints(:, k) = max(x .* exp(s .* z), xLbd);
+        startPoints(:, k) = max(x .* exp(c .* logChange), xLbd);
         [fk, gk] = kalmanObj(startPoints(:, k), K, mu, varInd);
         if (isfinite(fk) && all(isfinite(gk))) || attempt == 20
             break;  % after 20 halvings the point is ~x; run_single_start skips it if still invalid
-
         end
-        s = s / 2;
+        c = c / 2;
     end
-    fprintf('Start point %d: perturbation %.3g', k, s);
-    if s < config.startPerturbation
+    if strcmp(config.start_design, 'groups')
+        fprintf('Start point %d: group factors %s, perturbation %.3g', k, ...
+            mat2str(10.^(c * config.start_group_range * u), 3), c * config.startPerturbation);
+    else
+        fprintf('Start point %d: perturbation %.3g', k, c * config.startPerturbation);
+    end
+    if c < 1
         fprintf(' (halved %d times to get a finite objective)', attempt - 1);
     end
     fprintf('\n');
@@ -838,6 +873,47 @@ function history = update_history(history, x, f, g)
     history.normOftravelledDistances(end+1, 1) = norm(history.xInit - x);
     history.xs(:, end+1) = x;
     history.grads(:, end+1) = g;
+end
+
+function groups = parameter_groups(K, varInd)
+% Variance group of each optimized parameter, for start_design groups:
+% 1 Sigmav, 2 Sigmaw of the PCA factors, 3 Sigmaw of the cut/hike steps,
+% 4 Sigmaw of the contracts, 5 Sigma0, 0 other (thetaF, ax, Ef).
+% Same order of the parameter vector as in kalmanObj.
+    nTheta = numel(K.thetaF);  nv = numel(K.Sigmav);  nw = numel(K.Sigmaw);
+    na = numel(K.ax);  n0 = numel(K.Sigma0);  ne = numel(K.Ef);
+    np = K.np;  ns = K.np + K.nc;
+    sigmawGroup = 4 * ones(nw, 1);
+    sigmawGroup(1:np) = 2;
+    sigmawGroup(np+1:ns) = 3;
+    groupsAll = [zeros(nTheta, 1); ones(nv, 1); sigmawGroup; zeros(na, 1); ...
+                 5 * ones(n0, 1); zeros(ne, 1)];
+    groups = groupsAll(varInd);
+end
+
+function U = spread_design(n, d, nCandidates)
+% n points in [-1, 1]^d: of nCandidates Latin hypercubes, the one whose
+% smallest distance between two points, or between a point and the
+% origin (the original start), is largest. Every coordinate covers
+% [-1, 1] evenly.
+    U = zeros(n, d);
+    best = -Inf;
+    for c = 1:nCandidates
+        V = zeros(n, d);
+        for j = 1:d
+            V(:, j) = (randperm(n)' - rand(n, 1)) / n;
+        end
+        V = 2 * V - 1;
+        P = [zeros(1, d); V];
+        sq = sum(P.^2, 2);
+        D = sq + sq' - 2 * (P * P');
+        D(1:n+2:end) = Inf;
+        m = min(D(:));
+        if m > best
+            best = m;
+            U = V;
+        end
+    end
 end
 
 function K = data_start_point(K, optimizeIdx)
