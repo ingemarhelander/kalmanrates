@@ -112,7 +112,7 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
             nPre = min(nPre, opts.maxLineSearch - 1);
         end
         nPre = max(nPre, 0);
-        [Fpre, Gpre] = evaluate_points(x, d, pending(1:nPre), mu, varInd, opts.KPool);
+        [Fpre, Gpre, failedPre] = evaluate_points(x, d, pending(1:nPre), mu, varInd, opts.KPool);
     end
 
     v = opts.verbose;            % 0: ingen utskrift alls (main skriver)
@@ -135,7 +135,7 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
             alphaNew = pending(1);
             pending(1) = [];
         end
-        if k <= nPre
+        if k <= nPre && ~failedPre(k)
             fTry = Fpre(k);  gTry = Gpre(:, k);     % redan mätt parallellt
         else
             [fTry, gTry] = kalmanObj(x + alphaNew*d, K, mu, varInd);

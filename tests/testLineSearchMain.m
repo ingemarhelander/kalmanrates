@@ -492,7 +492,50 @@ classdef testLineSearchMain < matlab.unittest.TestCase
                 testCase.verifyEqual(eP.reason, eS.reason, msg);
             end
         end
+
+        function parallelExtensionGivesSameResult(testCase)
+            % extOpts.KPool: utökningens punkter mäts batchSize åt gången
+            % (evaluate_points). Resultatet ska vara exakt detsamma som
+            % seriellt, för olika batchstorlekar, när maxEvals begränsar och
+            % när derivatastoppet slår till mitt i en omgång (punkterna
+            % efter stoppet ska inte användas).
+            K = struct('fn', deterministicObjective(), 'thetaF', 0, 'Sigmav', 1, ...
+                       'Sigmaw', 1, 'ax', 0, 'Sigma0', 1, 'Ef', zeros(0, 1));
+            varInd = [1 4];              % x = [thetaF; ax]: alltid giltig punkt
+            [f0, g0] = K.fn([0; 0]);
+            d = [2; 0.5];
+            base = struct('pole', 1/0.99, 'alphaLimit', 1/0.99 - 1e-5, 'dS', 0.5, ...
+                          'startAlpha', 0.95, 'maxEvals', 10);
+            cases = {base, 1; base, 3; base, 11; base, 50; ...
+                     setfield(base, 'maxEvals', 4), 3; ...                 %#ok<SFLD>
+                     setfield(base, 'derivativeThreshold', 20), 4};        %#ok<SFLD>
+            for i = 1:size(cases, 1)
+                extOpts = cases{i, 1};
+                [aS, xS, fS, gS, eS] = runQuietExt([0; 0], f0, g0, d, K, varInd, extOpts);
+                extOpts.KPool = struct('Value', K);
+                extOpts.batchSize = cases{i, 2};
+                [aP, xP, fP, gP, eP] = runQuietExt([0; 0], f0, g0, d, K, varInd, extOpts);
+                msg = sprintf('fall %d', i);
+                testCase.verifyGreaterThan(numel(eS.A), numel(eS.base.A), ...
+                    [msg ': utökningen ska ha mätt punkter']);
+                testCase.verifyEqual(aP, aS, msg);
+                testCase.verifyEqual(xP, xS, msg);
+                testCase.verifyEqual(fP, fS, msg);
+                testCase.verifyEqual(gP, gS, msg);
+                testCase.verifyEqual(eP.A, eS.A, msg);
+                testCase.verifyEqual(eP.F, eS.F, msg);
+                testCase.verifyEqual(eP.G, eS.G, msg);
+                testCase.verifyEqual(eP.extensionReason, eS.extensionReason, msg);
+            end
+        end
     end
+end
+
+function [alpha, xNew, fNew, gNew, evals] = runQuietExt(x, f, g, d, K, varInd, extOpts)
+% line_search_main med utökning, utan utskrifter.
+alpha = [];  xNew = [];  fNew = [];  gNew = [];  evals = [];
+opts = struct('alphaMin', 1);
+evalc('[alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, [], varInd, opts, 0, extOpts);');
 end
 
 function K = objective(sF, sG)

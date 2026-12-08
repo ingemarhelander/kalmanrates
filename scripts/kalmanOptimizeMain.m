@@ -371,7 +371,12 @@ function lineSearchFcn = select_line_search(config, K)
     switch lower(method)
         case 'polynomial'
             extOpts = select_extension_opts(config);   % [] om ext_enable 0
-            lsOpts.KPool = start_parallel(config, K);
+            [lsOpts.KPool, nWorkers] = start_parallel(config, K);
+            if ~isempty(extOpts) && ~isempty(lsOpts.KPool)
+                % Utökningens punkter mäts nWorkers åt gången
+                extOpts.KPool = lsOpts.KPool;
+                extOpts.batchSize = nWorkers;
+            end
             lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
                 line_search_main(x, f, g, d, K, mu, varInd, lsOpts, isSimple, extOpts);
         case 'backtracking'
@@ -386,11 +391,14 @@ function lineSearchFcn = select_line_search(config, K)
     fprintf('Line search: %s\n', lower(method));
 end
 
-function KPool = start_parallel(config, K)
-% parallel 1: starts (or reuses) a pool and sends K to the workers once, as
-% a parallel.pool.Constant. Returns [] (serial line search) when parallel
-% is 0 or missing, or when Parallel Computing Toolbox is not installed.
+function [KPool, nWorkers] = start_parallel(config, K)
+% parallel 1: starts (or reuses) a pool of parallel_workers workers (default
+% 4, at most the number of cores) and sends K to the workers once, as a
+% parallel.pool.Constant. An open pool of another size is restarted.
+% Returns [] (serial line search) when parallel is 0 or missing, or when
+% Parallel Computing Toolbox is not installed.
     KPool = [];
+    nWorkers = 1;
     if ~isfield(config, 'parallel') || ~isequal(config.parallel, 1)
         return;
     end
@@ -399,13 +407,23 @@ function KPool = start_parallel(config, K)
             'parallel 1, but Parallel Computing Toolbox is not installed: the line search runs serially.');
         return;
     end
-    pool = gcp('nocreate');
-    if isempty(pool)
-        % The line search evaluates 4 points at a time; more workers do not help.
-        pool = parpool('Processes', min(4, feature('numcores')));
+    wanted = 4;
+    if isfield(config, 'parallel_workers')
+        wanted = config.parallel_workers;
     end
+    wanted = max(1, min(wanted, feature('numcores')));
+    pool = gcp('nocreate');
+    if ~isempty(pool) && pool.NumWorkers ~= wanted
+        fprintf('Restarting the parallel pool: %d -> %d workers\n', pool.NumWorkers, wanted);
+        delete(pool);
+        pool = [];
+    end
+    if isempty(pool)
+        pool = parpool('Processes', wanted);
+    end
+    nWorkers = pool.NumWorkers;
     KPool = parallel.pool.Constant(K);
-    fprintf('Parallel line search on %d workers\n', pool.NumWorkers);
+    fprintf('Parallel line search on %d workers\n', nWorkers);
 end
 
 function print_iteration(iter, alpha, f, fNew, g, gNew, evals)
