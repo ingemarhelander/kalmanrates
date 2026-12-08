@@ -60,6 +60,13 @@ if ~isscalar(config.startPerturbation) || config.startPerturbation < 0
 end
 rng(config.seed, 'twister');
 
+% Direction comparison table; disabled if missing from config.
+if ~isfield(config, 'showDirectionTable')
+    config.showDirectionTable = 0;
+end
+
+config.showDirectionTable = config.showDirectionTable ~= 0;
+
 % start_point resume: every chosen run continues from its last point, with
 % its path so far; numStarts and startPerturbation are not used.
 if ~isempty(resume)
@@ -194,19 +201,21 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     iter = 1;
     stalls = 0;
 
-    % Direction comparison table
-    comparisonTable = table('Size', [0 5], ...
-        'VariableTypes', {'double', 'double', 'double', 'double', 'double'}, ...
-        'VariableNames', {'Iteration', 'Alpha', 'SteepestAscent', 'CG', 'Denoise'});
+    % Direction comparison table (only created when enabled in config)
+    if config.showDirectionTable
+        comparisonTable = table('Size', [0 5], ...
+            'VariableTypes', {'double', 'double', 'double', 'double', 'double'}, ...
+            'VariableNames', {'Iteration', 'Alpha', 'SteepestAscent', 'CG', 'Denoise'});
 
-    % Live comparison window
-    fig = uifigure('Name', sprintf('Direction Comparison - Run %d', runIndex), ...
-        'Position', [300 300 850 400]);
+        % Live comparison window
+        fig = uifigure('Name', sprintf('Direction Comparison - Run %d', runIndex), ...
+            'Position', [300 300 850 400]);
 
-    comparisonUI = uitable(fig, ...
-        'Data', table2cell(comparisonTable), ...
-        'ColumnName', {'Iteration', 'Alpha', 'Steepest Ascent', 'CG', 'Denoise'}, ...
-        'Position', [20 20 810 360]);
+        comparisonUI = uitable(fig, ...
+            'Data', table2cell(comparisonTable), ...
+            'ColumnName', {'Iteration', 'Alpha', 'Steepest Ascent', 'CG', 'Denoise'}, ...
+            'Position', [20 20 810 360]);
+    end
 
     % Bästa punkten hittills. Linjesökningen tar den minst dåliga punkten
     % när ingen är bättre, så F kan minska och x är inte alltid bäst.
@@ -284,38 +293,48 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
 
             % Compare all directions from the same starting point
             % using the CG line search step length.
-            if norm(g) > 1e-12
-                dSteepest = g / norm(g);
-
-                deltaSteepest = evaluate_direction( ...
-                    x, dSteepest, alphaCompare, f, K, mu, varInd, xLbd);
-            else
-                deltaSteepest = NaN;
-            end
-
-            % CG improvement from its own line search
-            deltaCG = fNew - f;
-
-            % Denoise comparison is only available when B is full
-            deltaDenoise = NaN;
+            % Calculate denoising direction when the noisy subspace is full.
+            % This is needed for the actual optimization, even if the table is disabled.
+            d_prime = [];
 
             if size(D, 2) >= noisy_size
                 d_prime = denoise(x, f, g, B, evalHist, noisy_size, ...
                     K, mu, varInd, xLbd, config, weights);
+            end
 
-                if any(d_prime)
+            % Compare all directions from the same starting point
+            % using the CG line search step length.
+            if config.showDirectionTable
+
+                if norm(g) > 1e-12
+                    dSteepest = g / norm(g);
+
+                    deltaSteepest = evaluate_direction( ...
+                        x, dSteepest, alphaCompare, f, K, mu, varInd, xLbd);
+                else
+                    deltaSteepest = NaN;
+                end
+
+                % CG improvement from its own line search
+                deltaCG = fNew - f;
+
+                % Denoise comparison is only available when B is full
+                deltaDenoise = NaN;
+
+                if ~isempty(d_prime) && any(d_prime)
                     deltaDenoise = evaluate_direction( ...
                         x, d_prime, alphaCompare, f, K, mu, varInd, xLbd);
                 end
-            end
 
-            % Add results to the table
-            comparisonTable(end+1,:) = ...
-                {iter, alphaCompare, deltaSteepest, deltaCG, deltaDenoise};
+                % Add results to the table
+                comparisonTable(end+1,:) = ...
+                    {iter, alphaCompare, deltaSteepest, deltaCG, deltaDenoise};
 
-            if isvalid(comparisonUI)
-                comparisonUI.Data = table2cell(comparisonTable);
-                drawnow limitrate;
+                if isvalid(comparisonUI)
+                    comparisonUI.Data = table2cell(comparisonTable);
+                    drawnow limitrate;
+                end
+
             end
 
             if size(D, 2) < noisy_size
