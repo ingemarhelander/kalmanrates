@@ -203,17 +203,18 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
 
     % Direction comparison table (only created when enabled in config)
     if config.showDirectionTable
-        comparisonTable = table('Size', [0 5], ...
-            'VariableTypes', {'double', 'double', 'double', 'double', 'double'}, ...
-            'VariableNames', {'Iteration', 'Alpha', 'SteepestAscent', 'CG', 'Denoise'});
-
+    comparisonTable = table('Size', [0 6], ...
+        'VariableTypes', {'double', 'double', 'double', 'double', 'double', 'double'}, ...
+        'VariableNames', {'Iteration', 'AlphaCG', 'AlphaSteepest', ...
+                        'SteepestAscent', 'CG', 'Denoise'});
         % Live comparison window
         fig = uifigure('Name', sprintf('Direction Comparison - Run %d', runIndex), ...
             'Position', [300 300 850 400]);
 
         comparisonUI = uitable(fig, ...
             'Data', table2cell(comparisonTable), ...
-            'ColumnName', {'Iteration', 'Alpha', 'Steepest Ascent', 'CG', 'Denoise'}, ...
+            'ColumnName', {'Iteration', 'Alpha CG', 'Alpha Steepest', ...
+                        'Steepest Ascent', 'CG', 'Denoise'}, ...
             'Position', [20 20 810 360]);
     end
 
@@ -306,14 +307,15 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             % using the CG line search step length.
             if config.showDirectionTable
 
-                if norm(g) > 1e-12
-                    dSteepest = g / norm(g);
+            if norm(g) > 1e-12
+                dSteepest = g / norm(g);
 
-                    deltaSteepest = evaluate_direction( ...
-                        x, dSteepest, alphaCompare, f, K, mu, varInd, xLbd);
-                else
-                    deltaSteepest = NaN;
-                end
+                [deltaSteepest, alphaSteepest] = evaluate_direction_halving( ...
+                    x, dSteepest, alphaCompare, f, K, mu, varInd, xLbd);
+            else
+                deltaSteepest = NaN;
+                alphaSteepest = NaN;
+            end
 
                 % CG improvement from its own line search
                 deltaCG = fNew - f;
@@ -328,7 +330,8 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
 
                 % Add results to the table
                 comparisonTable(end+1,:) = ...
-                    {iter, alphaCompare, deltaSteepest, deltaCG, deltaDenoise};
+                    {iter, alphaCompare, alphaSteepest, ...
+                    deltaSteepest, deltaCG, deltaDenoise};
 
                 if isvalid(comparisonUI)
                     comparisonUI.Data = table2cell(comparisonTable);
@@ -1155,4 +1158,29 @@ function deltaF = evaluate_direction(x, d, alpha, fStart, ...
     end
 
     deltaF = fCandidate - fStart;
+end
+
+function [deltaF, alphaUsed] = evaluate_direction_halving( ...
+        x, d, alphaStart, fStart, K, mu, varInd, xLbd)
+
+    maxAttempts = 50;
+    alphaTry = alphaStart;
+
+    deltaF = NaN;
+    alphaUsed = NaN;
+
+    for attempt = 1:maxAttempts
+
+        candidateValue = evaluate_direction( ...
+            x, d, alphaTry, fStart, K, mu, varInd, xLbd);
+
+        if isfinite(candidateValue)
+            deltaF = candidateValue;
+            alphaUsed = alphaTry;
+            return;
+        end
+
+        % Halve the step length and try again
+        alphaTry = alphaTry / 2;
+    end
 end
