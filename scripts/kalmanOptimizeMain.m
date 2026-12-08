@@ -60,6 +60,13 @@ if ~isscalar(config.startPerturbation) || config.startPerturbation < 0
 end
 rng(config.seed, 'twister');
 
+% Direction comparison table; disabled if missing from config.
+if ~isfield(config, 'showDirectionTable')
+    config.showDirectionTable = 0;
+end
+
+config.showDirectionTable = config.showDirectionTable ~= 0;
+
 % start_point resume: every chosen run continues from its last point, with
 % its path so far; numStarts and startPerturbation are not used.
 if ~isempty(resume)
@@ -193,6 +200,23 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     degreeLog = init_degree_log(config, periods, runIndex);
     iter = 1;
     stalls = 0;
+
+    % Direction comparison table (only created when enabled in config)
+    if config.showDirectionTable
+        comparisonTable = table('Size', [0 5], ...
+            'VariableTypes', {'double', 'double', 'double', 'double', 'double'}, ...
+            'VariableNames', {'Iteration', 'Alpha', 'SteepestAscent', 'CG', 'Denoise'});
+
+        % Live comparison window
+        fig = uifigure('Name', sprintf('Direction Comparison - Run %d', runIndex), ...
+            'Position', [300 300 850 400]);
+
+        comparisonUI = uitable(fig, ...
+            'Data', table2cell(comparisonTable), ...
+            'ColumnName', {'Iteration', 'Alpha', 'Steepest Ascent', 'CG', 'Denoise'}, ...
+            'Position', [20 20 810 360]);
+    end
+
     % Bästa punkten hittills. Linjesökningen tar den minst dåliga punkten
     % när ingen är bättre, så F kan minska och x är inte alltid bäst.
     xBest = x;  fBest = f;  gBest = g;
@@ -232,6 +256,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             d = find_sd_direction(x, g, xLbd, strcmpi(config.lineSearch, 'polynomial'));
             [alpha, xNew, fNew, gNew, evals] = ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
+            alphaCompare = alpha;
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
             history.stepSizes(end + 1, 1) = alpha;
             if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'SD'); end
@@ -247,8 +272,10 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             if size(D, 2) < noisy_size
                 [alpha, xNew, fNew, gNew, evals] = ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
+                alphaCompare = alpha;
             else
                 [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d, K, mu, varInd, 1); 
+                alphaCompare = alpha;
             end
 
             % Utökningen mot polen görs i line_search_main (ext_-raderna i
@@ -264,12 +291,56 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
                 plot_iteration(history, evals, fNew, gNew, alpha, 'CG');
             end
 
+            % Compare all directions from the same starting point
+            % using the CG line search step length.
+            % Calculate denoising direction when the noisy subspace is full.
+            % This is needed for the actual optimization, even if the table is disabled.
+            d_prime = [];
+
+            if size(D, 2) >= noisy_size
+                d_prime = denoise(x, f, g, B, evalHist, noisy_size, ...
+                    K, mu, varInd, xLbd, config, weights);
+            end
+
+            % Compare all directions from the same starting point
+            % using the CG line search step length.
+            if config.showDirectionTable
+
+                if norm(g) > 1e-12
+                    dSteepest = g / norm(g);
+
+                    deltaSteepest = evaluate_direction( ...
+                        x, dSteepest, alphaCompare, f, K, mu, varInd, xLbd);
+                else
+                    deltaSteepest = NaN;
+                end
+
+                % CG improvement from its own line search
+                deltaCG = fNew - f;
+
+                % Denoise comparison is only available when B is full
+                deltaDenoise = NaN;
+
+                if ~isempty(d_prime) && any(d_prime)
+                    deltaDenoise = evaluate_direction( ...
+                        x, d_prime, alphaCompare, f, K, mu, varInd, xLbd);
+                end
+
+                % Add results to the table
+                comparisonTable(end+1,:) = ...
+                    {iter, alphaCompare, deltaSteepest, deltaCG, deltaDenoise};
+
+                if isvalid(comparisonUI)
+                    comparisonUI.Data = table2cell(comparisonTable);
+                    drawnow limitrate;
+                end
+
+            end
+
             if size(D, 2) < noisy_size
                 print_iteration(iter, alpha, f, fNew, g, gNew, evals);
                 [x, f, g] = update_step(xNew, fNew, gNew);
             else
-                d_prime = denoise(x, f, g, B, evalHist, noisy_size, ...
-                    K, mu, varInd, xLbd, config, weights);
                 if ~any(d_prime)
                     fprintf(['Denoising produced no feasible direction; ' ...
                              'skipping its line search.\n']);
@@ -1063,4 +1134,25 @@ function extensionOpts = select_extension_opts(config)
     if isfield(extensionOpts, 'verbose')
         extensionOpts.verbose = extensionOpts.verbose ~= 0;
     end
+end
+
+function deltaF = evaluate_direction(x, d, alpha, fStart, ...
+        K, mu, varInd, xLbd)
+
+    xCandidate = x + alpha * d;
+
+    % Check lower bounds and finite values
+    if any(xCandidate < xLbd) || any(~isfinite(xCandidate))
+        deltaF = NaN;
+        return;
+    end
+
+    [fCandidate, ~] = kalmanObj(xCandidate, K, mu, varInd);
+
+    if ~isreal(fCandidate) || ~isfinite(fCandidate)
+        deltaF = NaN;
+        return;
+    end
+
+    deltaF = fCandidate - fStart;
 end
