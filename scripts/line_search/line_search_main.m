@@ -72,6 +72,9 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %                     iteration). 1: tabellen och sammanfattningen nedan.
 %   maxLineSearch (5) högsta antal punkter, inklusive startpunkten, för
 %                     den enklare sökvägen (isSimple = 1).
+%   KPool     ([])    parallel.pool.Constant(K): de förvalda punkterna mäts
+%                     parallellt (evaluate_points). Sätts av
+%                     kalmanOptimizeMain när config har parallel 1.
 
     
 
@@ -99,6 +102,19 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     S0 = g'*d;                   % startlutning
     stop = false;
 
+    % Parallellt (opts.KPool satt): de förvalda punkterna beror inte på
+    % varandra och mäts alla på en gång. Loopen nedan tar sedan värdena i
+    % samma ordning som annars, så resultatet blir detsamma som seriellt.
+    nPre = 0;
+    if ~isempty(opts.KPool)
+        nPre = min(numel(pending), opts.maxEvals);
+        if isSimple == 1
+            nPre = min(nPre, opts.maxLineSearch - 1);
+        end
+        nPre = max(nPre, 0);
+        [Fpre, Gpre, failedPre] = evaluate_points(x, d, pending(1:nPre), mu, varInd, opts.KPool);
+    end
+
     v = opts.verbose;            % 0: ingen utskrift alls (main skriver)
     if v
         fprintf('  Linjesökning: dF/dalpha(0) = %+.3e\n', S0);
@@ -119,7 +135,11 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
             alphaNew = pending(1);
             pending(1) = [];
         end
-        [fTry, gTry] = kalmanObj(x + alphaNew*d, K, mu, varInd);
+        if k <= nPre && ~failedPre(k)
+            fTry = Fpre(k);  gTry = Gpre(:, k);     % redan mätt parallellt
+        else
+            [fTry, gTry] = kalmanObj(x + alphaNew*d, K, mu, varInd);
+        end
         evals.X(:, end+1) = x + alphaNew*d;  evals.F(end+1) = fTry;  evals.G(:, end+1) = gTry;
         evals.Q(end+1) = NaN;  evals.AHat(end+1) = NaN;
         alphas(end+1) = alphaNew; %#ok<AGROW>
@@ -357,7 +377,7 @@ function opts = default_opts(opts)
     def = struct('h', 1e-3, 'dMin', 1e-4, 'c', 0.05, 'maxEvals', 25, ...
                  'alphaMin', 1e-10, 'minEvals', 1, 'showDegree', 0, 'saveFits', 0, ...
                  'shrinkAlphaMax', 1, 'verbose', 0, 'maxMethod', 'newton', 'nGrid', 1000, ...
-                 'maxLineSearch', 5);
+                 'maxLineSearch', 5, 'KPool', []);
     unknown = setdiff(fieldnames(opts), fieldnames(def));
     if ~isempty(unknown)
         error('Okänd parameter för linjesökningen: %s', strjoin(unknown, ', '));
