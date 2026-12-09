@@ -20,11 +20,13 @@ if (currency == 'EUR')
   nY = 10; % Number of years the curves span
 %   times = times(times>= datenum(2005,08,15));
 
-  curveDataFile = 'EUR100.mat';
+  curveDataSource = 'EUR100.mat';
   if exist('buildPeriods', 'var') && isfield(buildPeriods, 'curveDataFile')
-    curveDataFile = buildPeriods.curveDataFile;
+    curveDataSource = buildPeriods.curveDataFile;
+  elseif exist('modelCurveDataFile', 'var') && ~isempty(modelCurveDataFile)
+    curveDataSource = modelCurveDataFile;
   end
-  load(dataPath(curveDataFile), 'times', 'fH', 'piH', 'firstDates', 'lastDates');
+  load(dataPath(curveDataSource), 'times', 'fH', 'piH', 'firstDates', 'lastDates');
   outOfSampleStartDate = datenum(2020,1,1);
   
   if verLessThan('matlab', '9.7') % Not clear when change was made, need to run next line at least for version 9.6
@@ -51,10 +53,16 @@ if (flgTick)
   [pl, times, ric, assetID, assetType, assetTenor, currencies] = populatePortfolioWithDataTick(fileName, mi.currency, mi.currencyTimeZone, mi.iborTimeZone);
 else
   fileName = currency;
+  if exist('buildPeriods', 'var') && isfield(buildPeriods, 'marketDataFile')
+    fileName = buildPeriods.marketDataFile;
+  elseif exist('modelMarketDataFile', 'var') && ~isempty(modelMarketDataFile)
+    fileName = modelMarketDataFile;
+  end
   % fileName = 'EUR_ICAP';
   % fileName = 'EUR_EONIA';
 
   [pl, times2, ric, assetID, assetType, assetTenor, currencies] = populatePortfolioWithData(fileName, mi.currency, mi.currencyTimeZone, mi.iborTimeZone);
+  times = times2;
 end
 
 indOIS = find(strcmp(mi.onTenor, assetTenor) &  pl.atOISG == assetType);
@@ -77,6 +85,17 @@ if ~isempty(indIBORON)
 end
 
 eligibleIndices = find(keepDates);
+if ~flgTick
+  hasCurve = ismember(floor(times(eligibleIndices)), floor(curveTimes));
+  if any(~hasCurve)
+    fprintf('Skipping %d market observations without matching curve dates.\n', sum(~hasCurve));
+    eligibleIndices = eligibleIndices(hasCurve);
+  end
+end
+if isempty(eligibleIndices)
+  error('kalmanrates:NoObservations', ...
+        'No trading days have both market observations and curve data.');
+end
 % buildKalmanModel sets buildPeriods. With in-sample set, the days from
 % insample_start to out_of_sample_end are kept and the PCA uses only
 % in-sample days.
@@ -104,12 +123,18 @@ end
 selectedIndices = eligibleIndices(sampleIndices);
 times = times(selectedIndices);
 
-% Select every curve row with the same indices before any PCA allocation.
+% Match curve rows by date; quote and curve calendars need not share indices.
 if flgTick
   % Tick observations use the nearest available daily curve for initialization.
   curveIndices = 1:min(numel(curveTimes), runConfig.maxObservations);
 else
-  curveIndices = selectedIndices;
+  [curveFound, curveIndices] = ismember(floor(times), floor(curveTimes));
+  if ~all(curveFound)
+    missingDate = times(find(~curveFound, 1));
+    error('kalmanrates:CurveDateAlignment', ...
+          'Curve data file %s has no curve for selected market date %s.', ...
+          curveDataSource, datestr(floor(missingDate), 'yyyy-mm-dd'));
+  end
 end
 curveTimes = curveTimes(curveIndices);
 fH = fH(curveIndices,:);
@@ -120,6 +145,8 @@ firstDatesPCA = firstDates;
 [fH, piH, lastDatesPCA, nIn, ef, Ef, fTotVar, ePi, EPi, piTotVar] = pcaIRS(curveTimes, fH, piH, firstDates, lastDates, outOfSampleStartDate);
 
 nH = min(lastDatesPCA-firstDates);
+% pcaIRS reports PCs of daily changes; the model basis has historically
+% been estimated from curve levels, so retain this separate level PCA.
 if useInsample
   C = cov(fH(1:nIn,1:nH)); % Only in-sample days, the rest are out of sample
 else

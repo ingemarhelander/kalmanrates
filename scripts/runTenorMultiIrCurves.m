@@ -16,6 +16,18 @@ fileName = currency;
 % fileName = 'EUR_ICAP';
 % fileName = 'EUR_EONIA';
 % fileName = 'irsTickEUREONSW=20200203_20200203frq1s';
+curveOutputFile = [fileName int2str(p) '.mat'];
+if strcmp(currency, 'EUR')
+  config = readConfig(fullfile(fileparts(mfilename('fullpath')), ...
+      'kalmanOptimizeMain.config'));
+  if isfield(config, 'market_data_file')
+    fileName = char(string(config.market_data_file));
+  end
+  curveOutputFile = [fileName int2str(p) '.mat'];
+  if isfield(config, 'curve_data_file')
+    curveOutputFile = char(string(config.curve_data_file));
+  end
+end
 
 % With Parallel Computing Toolbox the parfor loop below runs on a pool of
 % workers. Without it parfor runs as an ordinary loop, so no pool is needed.
@@ -441,7 +453,7 @@ firstDates = firstDates(indKeep);
 lastDates = lastDates(indKeep);
 
 
-strTemp=dataPath([fileName int2str(p) '.mat']);
+strTemp = dataPath(curveOutputFile);
 save(strTemp,'times', 'firstDates', 'lastDates', 'fH', 'piH', 'ricAll', 'pl', 'assetTypeAll', 'yieldH', 'zH', 'theoreticalPriceH', 'theoreticalMarketQuotePriceH', 'marketQuotePriceBidH', 'marketQuotePriceAskH', 'marketQuotePriceMidH', 'lastInterestDatesH')
 
 

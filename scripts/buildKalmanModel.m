@@ -14,6 +14,24 @@ run(fullfile(fileparts(mfilename('fullpath')), '..', 'setupPaths.m'));
 
 config = readConfig(fullfile(fileparts(mfilename('fullpath')), 'kalmanOptimizeMain.config'));
 buildPeriods = experimentPeriods(config);
+marketDataFile = 'EUR';
+if isfield(config, 'market_data_file')
+  marketDataFile = char(string(config.market_data_file));
+end
+if isempty(marketDataFile) || ~isfile(dataPath([marketDataFile '.mat']))
+  error('kalmanrates:MissingMarketData', ...
+        'Market data file does not exist under data/: %s.mat', marketDataFile);
+end
+curveDataFile = 'EUR100.mat';
+if isfield(config, 'curve_data_file')
+  curveDataFile = char(string(config.curve_data_file));
+end
+if isempty(curveDataFile) || ~isfile(dataPath(curveDataFile))
+  error('kalmanrates:MissingCurveData', ...
+        'Curve data file does not exist under data/: %s', curveDataFile);
+end
+buildPeriods.marketDataFile = marketDataFile;
+buildPeriods.curveDataFile = curveDataFile;
 preFiltration = isfield(config, 'pre_filtration') && config.pre_filtration;
 
 % runReducedIrCurvesInit uses buildPeriods to choose the days and the PCA cutoff.
@@ -24,6 +42,8 @@ KI.insampleStart = buildPeriods.insampleStart;
 KI.insampleEnd = buildPeriods.insampleEnd;
 KI.pcaCutoff = outOfSampleStartDate;
 KI.buildEnd = buildPeriods.buildEnd;
+KI.marketDataFile = marketDataFile;
+KI.curveDataFile = curveDataFile;
 
 modelPath = dataPath(buildPeriods.modelFile);
 save(modelPath, 'K', 'KI', '-v7.3');
@@ -32,26 +52,34 @@ fprintf('Saved %s: %d days, %s to %s, PCA on days before %s\n', modelPath, K.nt,
         datestr(KI.pcaCutoff, 'yyyy-mm-dd'));
 
 if (preFiltration == 1)
+  prefilterInSampleIdx = selectDays(KI.times, KI.insampleStart, KI.insampleEnd);
+  if isempty(prefilterInSampleIdx)
+    error('kalmanrates:NoInsampleDays', ...
+          'No model days fall inside the in-sample period for prefiltering.');
+  end
+  K = prefilterStartPoint(K, prefilterInSampleIdx, buildPeriods.startPoint);
   prefilterResult = kalmanPrefilterPca(K, KI.times); % z = z + 1/100 * sigmaV
 
-  curveData = load(dataPath('EUR100.mat'), ...
+  curveData = load(dataPath(curveDataFile), ...
       'times', 'fH', 'piH', 'firstDates', 'lastDates');
   [dateFound, curveRows] = ismember(floor(prefilterResult.times), floor(curveData.times));
   if ~all(dateFound)
     missingDate = prefilterResult.times(find(~dateFound, 1));
     error('kalmanrates:DateAlignment', ...
-          'No EUR100 curve data found for filtered date %s.', ...
-          datestr(floor(missingDate), 'yyyy-mm-dd'));
+          'Curve data file %s has no curve for filtered date %s.', ...
+          curveDataFile, datestr(floor(missingDate), 'yyyy-mm-dd'));
   end
   nFilteredTenors = size(prefilterResult.curves, 1);
   if nFilteredTenors > size(curveData.fH, 2)
     error('kalmanrates:ModelAlignment', ...
-          'The filtered curve has %d tenors, but EUR100 contains only %d.', ...
-          nFilteredTenors, size(curveData.fH, 2));
+          'Filtered curve has %d tenors, but %s contains only %d.', ...
+          nFilteredTenors, curveDataFile, size(curveData.fH, 2));
   end
   curveData.fH(curveRows, 1:nFilteredTenors) = prefilterResult.curves';
 
-  filteredCurveDataFile = 'EUR100_prefiltered.mat';
+  [curveFolder, curveName, curveExtension] = fileparts(curveDataFile);
+  filteredCurveDataFile = fullfile(curveFolder, ...
+      [curveName '_prefiltered' curveExtension]);
   save(dataPath(filteredCurveDataFile), '-struct', 'curveData', '-v7.3');
 
   buildPeriods.curveDataFile = filteredCurveDataFile;
@@ -64,6 +92,7 @@ if (preFiltration == 1)
   KI.pcaCutoff = outOfSampleStartDate;
   KI.buildEnd = buildPeriods.buildEnd;
   KI.preFiltration = true;
+  KI.marketDataFile = marketDataFile;
   KI.curveDataFile = filteredCurveDataFile;
 
   [modelFolder, modelName, modelExtension] = fileparts(buildPeriods.modelFile);
