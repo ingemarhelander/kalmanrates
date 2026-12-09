@@ -9,8 +9,9 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_derivative(x, f, g, d, K
 % Derivatan är positiv i alpha = 0. Är den negativ i alpha har steget gått
 % förbi toppen, och alpha halveras. När den åter är >= 0 ligger toppen
 % mellan alpha och 2*alpha, och steget godtas. Är derivatan redan >= 0 i
-% första steget godtas det direkt. Högst maxLsIter halveringar; därefter
-% tas sista punkten, som i line_search.
+% första steget godtas det direkt. Är F NaN/Inf halveras steget oavsett
+% derivatan, som i line_search. Högst maxLsIter halveringar; därefter tas
+% sista punkten, som i line_search.
 %
 % evals: alla utvärderade punkter, startpunkten först, en per kolumn
 % (evals.X, evals.F, evals.G).
@@ -25,7 +26,7 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_derivative(x, f, g, d, K
     while true
         dfNew = gNew'*d;
         print_line_search(lsIter, alpha, fNew, f, dfNew)
-        if dfNew >= 0
+        if isfinite(fNew) && dfNew >= 0
             break;                   % derivatan har bytt tecken: klart
         end
         alpha = alpha/2;

@@ -70,6 +70,18 @@ classdef testLineSearchDerivative < matlab.unittest.TestCase
             verifyConsistent(testCase, @nanBeyondHalf, alpha, xNew, fNew, gNew, x, f, d);
         end
 
+        function nanObjectiveWithPositiveDerivativeIsRejected(testCase)
+            % F är NaN bortom z = 0.5 men gradienten är ändlig och pekar
+            % uppåt (dfNew > 0). Punkten får inte godtas; steget halveras.
+            K = @nanObjectiveFiniteGradient;
+            [alpha, xNew, fNew, gNew, evals, x, f, d] = runSearch(K, 0, -inf);
+            testCase.verifyTrue(isnan(evals.F(2)));
+            testCase.verifyGreaterThan(evals.G(:, 2)'*d, 0);
+            testCase.verifyEqual(alpha, 0.5, 'AbsTol', 1e-12);
+            testCase.verifyTrue(isfinite(fNew));
+            verifyConsistent(testCase, K, alpha, xNew, fNew, gNew, x, f, d);
+        end
+
         function allEvaluatedPointsRespectVarianceBound(testCase)
             % Toppen x(1) = -1 ligger utanför x(1) >= 0. d är skalad så att
             % alpha = 1 är sista tillåtna punkten; derivatan är positiv där.
@@ -114,6 +126,16 @@ function [f, g] = nanBeyondHalf(z)
         f = NaN;  g = NaN;
     else
         f = -(z-0.3)^2;  g = -2*(z-0.3);
+    end
+end
+
+function [f, g] = nanObjectiveFiniteGradient(z)
+    % Topp i z = 1 (start 0, d = 2, alpha 1 -> z = 2). F är NaN för
+    % z > 1.5, men g är fortfarande den ändliga, positiva 1.
+    if z > 1.5
+        f = NaN;  g = 1;
+    else
+        f = -(z-1)^2;  g = -2*(z-1);
     end
 end
 
