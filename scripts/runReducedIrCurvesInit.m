@@ -20,7 +20,11 @@ if (currency == 'EUR')
   nY = 10; % Number of years the curves span
 %   times = times(times>= datenum(2005,08,15));
 
-  load(dataPath('EUR100.mat'), 'times', 'fH', 'piH', 'firstDates', 'lastDates');
+  curveDataFile = 'EUR100.mat';
+  if exist('buildPeriods', 'var') && isfield(buildPeriods, 'curveDataFile')
+    curveDataFile = buildPeriods.curveDataFile;
+  end
+  load(dataPath(curveDataFile), 'times', 'fH', 'piH', 'firstDates', 'lastDates');
   outOfSampleStartDate = datenum(2020,1,1);
   
   if verLessThan('matlab', '9.7') % Not clear when change was made, need to run next line at least for version 9.6
