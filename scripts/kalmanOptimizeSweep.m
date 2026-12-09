@@ -71,9 +71,9 @@ for i = 1:numRuns
     history = saved.history;
     histories{i} = struct('runs', history.runs, ...
         'bestRunIndex', history.bestRunIndex);
-    bestRun = history.runs(history.bestRunIndex);
-    objectives(i) = bestRun.fvals(end);
-    gradientNorms(i) = bestRun.normOfgrads(end);
+    bestRun = saved.runs(history.bestRunIndex);
+    objectives(i) = bestRun.f;
+    gradientNorms(i) = norm(bestRun.g);
     if isfield(history, 'outOfSample')
         outOfSampleLogLik(i) = history.outOfSample.logLik;
         outOfSamplePerDay(i) = history.outOfSample.perDay;
@@ -161,7 +161,7 @@ end
 function saved = run_optimizer(mainScript, override)
 kalmanOptimizeMainConfigOverride = override; %#ok<NASGU>
 run(mainScript);
-saved = load(dataPath('kalmanOptimizeResult.mat'), 'history');
+saved = load(dataPath('kalmanOptimizeResult.mat'), 'history', 'runs');
 end
 
 function run_sweep_plots(plotsScript, plotData)

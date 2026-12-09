@@ -112,15 +112,47 @@ classdef testLineSearchMain < matlab.unittest.TestCase
         end
 
         function stopsAtAlphaOneWhenAlwaysIncreasing(testCase)
-            % f ökar hela vägen: polynomet har inget maximum före 1, så
-            % förslaget efter de fyra förvalda punkterna blir 1 igen och
-            % sökningen stoppar direkt.
+            % Exact increasing objective: the measured maximum is at 1.
+            % A polynomial in log coordinates can have intermediate extrema,
+            % so the number of fits/evaluations is not prescribed.
+            K = @(x) deal(2 + 3*x(1), [3; 0]);
+            [f0, g0] = K([0; 0]);
+            [alpha, ~, fNew, ~, evals] = runQuiet([0; 0], f0, g0, [1; 0], K);
+            testCase.verifyEqual(alpha, 1);
+            testCase.verifyEqual(fNew, 5);
+            testCase.verifyEqual(fNew, max(evals.F(2:end)));
+        end
+
+        function exactLinearObjectiveReturnsMeasuredEndpoint(testCase)
+            % A polynomial in s=-log(1-t/c) need not be monotone even when
+            % f(t)=t is. Do not prescribe the number of intermediate fits.
+            K = @(x) deal(x(1), [1; 0]);
+            [alpha, xNew, fNew, gNew, evals] = runQuiet( ...
+                [0; 0], 0, [1; 0], [1; 0], K);
+            testCase.verifyEqual(alpha, 1);
+            testCase.verifyEqual(xNew, [1; 0]);
+            testCase.verifyEqual(fNew, 1);
+            testCase.verifyEqual(gNew, [1; 0]);
+            testCase.verifyEqual(fNew, max(evals.F(2:end)));
+        end
+
+        function noisyLinearObjectiveSelectsMeasuredMaximum(testCase)
+            % Preserve the old noisy example, checking the measured maximum
+            % rather than assuming noisy data/model fits remain monotone.
             rng(1);
             K = @(x) deal(x(1) + 1e-3*randn, [1; 0] + 1e-3*randn(2, 1));
             [f0, g0] = K([0; 0]);
-            [alpha, ~, ~, ~, evals] = runQuiet([0; 0], f0, g0, [1; 0], K);
-            testCase.verifyEqual(alpha, 1);
-            testCase.verifyEqual(numel(evals.A), 5);
+            [alpha, xNew, fNew, gNew, evals] = runQuiet( ...
+                [0; 0], f0, g0, [1; 0], K);
+            [expectedF, j] = max(evals.F(2:end));
+            j = j+1;
+            testCase.verifyGreaterThan(alpha, 0);
+            testCase.verifyLessThanOrEqual(alpha, 1);
+            testCase.verifyEqual(fNew, expectedF);
+            testCase.verifyGreaterThanOrEqual(fNew, evals.F(2));
+            testCase.verifyEqual(alpha, evals.A(j));
+            testCase.verifyEqual(xNew, evals.X(:, j));
+            testCase.verifyEqual(gNew, evals.G(:, j));
         end
 
         function initialPointsBeforeFirstFit(testCase)
@@ -211,16 +243,17 @@ classdef testLineSearchMain < matlab.unittest.TestCase
             testCase.verifyEqual(evals.A(2), 0.1);  % 100/2000 < alphaMin
         end
 
-        function nonAscentDirectionEvaluatesNothing(testCase)
-            % dF/dalpha(0) < 0: ingen Kalman-körning, startpunkten returneras.
+        function nonAscentDirectionStillSearches(testCase)
+            % dF/dalpha(0) < 0: sökningen körs ändå och returnerar den
+            % minst dåliga nya punkten, inte startpunkten.
             K = objective(0.05, 0.1);
             [f0, g0] = K([0; 0]);
-            [alpha, xNew, fNew, ~, evals] = runQuiet([0; 0], f0, g0, -[2; 0.5], K);
-            testCase.verifyEqual(alpha, 0);
-            testCase.verifyEqual(xNew, [0; 0]);
-            testCase.verifyEqual(fNew, f0);
-            testCase.verifyEqual(numel(evals.A), 1);
-            testCase.verifyTrue(contains(evals.reason, 'uppåtriktning'), evals.reason);
+            d = -[2; 0.5];
+            [alpha, xNew, fNew, ~, evals] = runQuiet([0; 0], f0, g0, d, K);
+            testCase.verifyGreaterThan(numel(evals.A), 1);
+            testCase.verifyGreaterThan(alpha, 0);
+            testCase.verifyEqual(xNew, alpha*d, 'AbsTol', 1e-15);
+            testCase.verifyEqual(fNew, max(evals.F(2:end)));
         end
 
         function measuredWorseProposalStops(testCase)
@@ -432,7 +465,77 @@ classdef testLineSearchMain < matlab.unittest.TestCase
             testCase.verifyEqual(xNew, x + alpha*dPrime, ...
                 'AbsTol', 1e-12);
         end
+
+        function parallelPresetPointsGiveSameResult(testCase)
+            % opts.KPool: de förvalda punkterna mäts i evaluate_points
+            % (parfor). Resultatet ska vara exakt detsamma som seriellt, för
+            % både vanlig (isSimple 0) och enkel (isSimple 1) sökning, med
+            % vanlig (alphaMin) och med kortad lista (maxLineSearch < 5).
+            K = deterministicObjective();
+            [f0, g0] = K([0; 0]);
+            cases = {struct(), 0; struct(), 1; struct('maxLineSearch', 3), 1; ...
+                     struct('maxEvals', 2), 0; struct('alphaMin', 1e-10), 0};
+            for i = 1:size(cases, 1)
+                opts = cases{i, 1};
+                isSimple = cases{i, 2};
+                [aS, xS, fS, gS, eS] = runQuiet([0; 0], f0, g0, [2; 0.5], K, opts, isSimple);
+                opts.KPool = struct('Value', K);
+                [aP, xP, fP, gP, eP] = runQuiet([0; 0], f0, g0, [2; 0.5], K, opts, isSimple);
+                msg = sprintf('fall %d', i);
+                testCase.verifyEqual(aP, aS, msg);
+                testCase.verifyEqual(xP, xS, msg);
+                testCase.verifyEqual(fP, fS, msg);
+                testCase.verifyEqual(gP, gS, msg);
+                testCase.verifyEqual(eP.A, eS.A, msg);
+                testCase.verifyEqual(eP.F, eS.F, msg);
+                testCase.verifyEqual(eP.G, eS.G, msg);
+                testCase.verifyEqual(eP.reason, eS.reason, msg);
+            end
+        end
+
+        function parallelExtensionGivesSameResult(testCase)
+            % extOpts.KPool: utökningens punkter mäts batchSize åt gången
+            % (evaluate_points). Resultatet ska vara exakt detsamma som
+            % seriellt, för olika batchstorlekar, när maxEvals begränsar och
+            % när derivatastoppet slår till mitt i en omgång (punkterna
+            % efter stoppet ska inte användas).
+            K = struct('fn', deterministicObjective(), 'thetaF', 0, 'Sigmav', 1, ...
+                       'Sigmaw', 1, 'ax', 0, 'Sigma0', 1, 'Ef', zeros(0, 1));
+            varInd = [1 4];              % x = [thetaF; ax]: alltid giltig punkt
+            [f0, g0] = K.fn([0; 0]);
+            d = [2; 0.5];
+            base = struct('pole', 1/0.99, 'alphaLimit', 1/0.99 - 1e-5, 'dS', 0.5, ...
+                          'startAlpha', 0.95, 'maxEvals', 10);
+            cases = {base, 1; base, 3; base, 11; base, 50; ...
+                     setfield(base, 'maxEvals', 4), 3; ...                 %#ok<SFLD>
+                     setfield(base, 'derivativeThreshold', 20), 4};        %#ok<SFLD>
+            for i = 1:size(cases, 1)
+                extOpts = cases{i, 1};
+                [aS, xS, fS, gS, eS] = runQuietExt([0; 0], f0, g0, d, K, varInd, extOpts);
+                extOpts.KPool = struct('Value', K);
+                extOpts.batchSize = cases{i, 2};
+                [aP, xP, fP, gP, eP] = runQuietExt([0; 0], f0, g0, d, K, varInd, extOpts);
+                msg = sprintf('fall %d', i);
+                testCase.verifyGreaterThan(numel(eS.A), numel(eS.base.A), ...
+                    [msg ': utökningen ska ha mätt punkter']);
+                testCase.verifyEqual(aP, aS, msg);
+                testCase.verifyEqual(xP, xS, msg);
+                testCase.verifyEqual(fP, fS, msg);
+                testCase.verifyEqual(gP, gS, msg);
+                testCase.verifyEqual(eP.A, eS.A, msg);
+                testCase.verifyEqual(eP.F, eS.F, msg);
+                testCase.verifyEqual(eP.G, eS.G, msg);
+                testCase.verifyEqual(eP.extensionReason, eS.extensionReason, msg);
+            end
+        end
     end
+end
+
+function [alpha, xNew, fNew, gNew, evals] = runQuietExt(x, f, g, d, K, varInd, extOpts)
+% line_search_main med utökning, utan utskrifter.
+alpha = [];  xNew = [];  fNew = [];  gNew = [];  evals = [];
+opts = struct('alphaMin', 1);
+evalc('[alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, [], varInd, opts, 0, extOpts);');
 end
 
 function K = objective(sF, sG)

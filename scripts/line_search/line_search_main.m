@@ -5,7 +5,7 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 % kalmanOptimizeMain kan välja mellan dem.
 %
 % Gång:
-%   0. Är dF/dalpha(0) <= 0 pekar d inte uppåt: returnera startpunkten.
+%   0. Sökningen körs även när dF/dalpha(0) <= 0 (d pekar inte uppåt).
 %   1. alpha ligger alltid i (0, 1]. Riktningen d är redan skalad så att
 %      alpha = 1 inte går förbi någon variansgräns (find_search_direction
 %      och denoise), så här finns ingen gränskontroll. Första punkten
@@ -27,8 +27,9 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %          efter minEvals punkter; standard 1, alltså direkt),
 %        - maximum ligger närmare än dMin*alphaMax en redan mätt punkt,
 %        - maxEvals punkter är utvärderade.
-% Returnerar den giltiga punkten med störst F (alpha = 0 om ingen var
-% bättre än startpunkten).
+% Returnerar den nya giltiga punkten med störst F, även om ingen är bättre
+% än startpunkten (då den minst dåliga, och F minskar). alpha = 0 bara om
+% ingen giltig punkt mättes.
 %
 % Utskrift (bara om verbose = 1): en tabellrad per punkt (alpha, F-F0, dF/dalpha, grad, nästa
 % alpha, varför), sist varför sökningen stoppade och vilken punkt som valdes.
@@ -71,6 +72,9 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
 %                     iteration). 1: tabellen och sammanfattningen nedan.
 %   maxLineSearch (5) högsta antal punkter, inklusive startpunkten, för
 %                     den enklare sökvägen (isSimple = 1).
+%   KPool     ([])    parallel.pool.Constant(K): de förvalda punkterna mäts
+%                     parallellt (evaluate_points). Sätts av
+%                     kalmanOptimizeMain när config har parallel 1.
 
     
 
@@ -98,6 +102,19 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     S0 = g'*d;                   % startlutning
     stop = false;
 
+    % Parallellt (opts.KPool satt): de förvalda punkterna beror inte på
+    % varandra och mäts alla på en gång. Loopen nedan tar sedan värdena i
+    % samma ordning som annars, så resultatet blir detsamma som seriellt.
+    nPre = 0;
+    if ~isempty(opts.KPool)
+        nPre = min(numel(pending), opts.maxEvals);
+        if isSimple == 1
+            nPre = min(nPre, opts.maxLineSearch - 1);
+        end
+        nPre = max(nPre, 0);
+        [Fpre, Gpre, failedPre] = evaluate_points(x, d, pending(1:nPre), mu, varInd, opts.KPool);
+    end
+
     v = opts.verbose;            % 0: ingen utskrift alls (main skriver)
     if v
         fprintf('  Linjesökning: dF/dalpha(0) = %+.3e\n', S0);
@@ -105,16 +122,9 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
                 'nr', 'alpha', 'F-F0', 'dF/dalpha', 'grad', 'nästa', 'varför');
     end
 
-    % Inget steg längs d kan ge högre F: hoppa över loopen och returnera
-    % startpunkten
-    nLoop = opts.maxEvals;
-    if ~(S0 > 0)
-        nLoop = 0;
-        stop = true;
-        evals.reason = 'dF/dalpha(0) <= 0, d är ingen uppåtriktning';
-    end
-
-    for k = 1:nLoop
+    % Sökningen körs även när dF/dalpha(0) <= 0 (d är ingen uppåtriktning):
+    % gradienten kan vara fel, och annars väljs den minst dåliga punkten.
+    for k = 1:opts.maxEvals
         % De förvalda punkterna mäts först, sedan bestämmer polynomet
         if (isSimple==1) && (numel(alphas) >= opts.maxLineSearch) % Observera att alphas innehåller startpunkten, så maxLineSearch = 10 ger 9 utvärderingar
             evals.reason = sprintf('numel(alphas) = %d', opts.maxLineSearch);
@@ -125,7 +135,11 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
             alphaNew = pending(1);
             pending(1) = [];
         end
-        [fTry, gTry] = kalmanObj(x + alphaNew*d, K, mu, varInd);
+        if k <= nPre && ~failedPre(k)
+            fTry = Fpre(k);  gTry = Gpre(:, k);     % redan mätt parallellt
+        else
+            [fTry, gTry] = kalmanObj(x + alphaNew*d, K, mu, varInd);
+        end
         evals.X(:, end+1) = x + alphaNew*d;  evals.F(end+1) = fTry;  evals.G(:, end+1) = gTry;
         evals.Q(end+1) = NaN;  evals.AHat(end+1) = NaN;
         alphas(end+1) = alphaNew; %#ok<AGROW>
@@ -219,21 +233,27 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     % evals.base sparar linjesökningen utan extension, för plottning.
     % Extensionens punkter skrivs som vanliga rader i samma tabell och
     % numreras vidare efter linjesökningens.
-    if ~isempty(extOpts) && ~isempty(evals.fit)
-        why = extension_skip_reason(evals, d, S0, opts.c);
-        if isempty(why)
-            base = evals;
-            extOpts.table = struct('show', v, 'f0', f, 'firstNr', numel(alphas));
-            [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
-            evals.base = base;
-        else
-            evals.extensionReason = ['Ingen utökning: ', why, '.'];
-        end
+    % Inte i den enkla sökningen (isSimple = 1): det är CG-sökningen i
+    % brusfasen, vars steg aldrig tas (bara punkterna går till denoise via
+    % evalHist), och den ska hålla sig till ls_maxLineSearch punkter.
+    if ~isempty(extOpts) && ~isempty(evals.fit) && isSimple ~= 1
+        % Körs alltid, även när en punkt till höger om den bästa är sämre.
+        base = evals;
+        extOpts.table = struct('show', v, 'f0', f, 'firstNr', numel(alphas));
+        [~, evals] = extend_polynomial_fit(x, d, K, mu, varInd, evals, extOpts);
+        evals.base = base;
     end
 
-    % Returnera punkten med störst uppmätt F bland alla (nu giltiga) punkter.
-    % Startpunkten är med, så utan förbättring returneras den.
-    [~, j] = max(evals.F);
+    % Returnera punkten med störst uppmätt F bland de nya (giltiga) punkterna,
+    % utan startpunkten: är ingen bättre än F0 tas den minst dåliga, så att
+    % x alltid flyttar sig (F kan då minska; kalmanOptimizeMain sparar den
+    % bästa punkten). Startpunkten returneras bara när ingen giltig punkt
+    % mättes.
+    j = 1;
+    if numel(evals.F) > 1
+        [~, j] = max(evals.F(2:end));
+        j = j + 1;
+    end
     alpha = evals.A(j);
     xNew = evals.X(:, j);
     fNew = evals.F(j);
@@ -250,10 +270,13 @@ function [alpha, xNew, fNew, gNew, evals] = line_search_main(x, f, g, d, K, mu, 
     if nInvalid > 0
         invalidNote = sprintf(', %d ogiltiga', nInvalid);
     end
-    if alpha > 0
+    if j == 1
+        chosen = 'valt startpunkten (ingen giltig punkt mätt)';
+    elseif fNew > f
         chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e', evals.nr(j), alpha, fNew - f);
     else
-        chosen = 'valt startpunkten (ingen förbättring)';
+        chosen = sprintf('valt nr %d, alpha = %.3e, F-F0 = %+.3e (ingen förbättring, minst dåliga)', ...
+                         evals.nr(j), alpha, fNew - f);
     end
     if v
         fprintf('  Stopp efter %d %s%s: %s\n', n, word, invalidNote, evals.reason);
@@ -332,21 +355,6 @@ function print_rest(v, q, alphaNext, why, degreeLine)
     end
 end
 
-function why = extension_skip_reason(evals, d, S0, c)
-% Utökningen mot variansgränsen körs bara när toppen kan ligga bortom
-% linjesökningens punkter: den bästa punkten är den längst till höger och
-% lutningen där är inte liten (samma gräns c*|S0| som stoppkriteriet).
-% Tomt why: kör utökningen.
-    why = '';
-    [~, j] = max(evals.F);
-    sBest = evals.G(:, j)'*d;
-    if evals.A(j) < max(evals.A)
-        why = sprintf('en uppmätt punkt till höger om bästa punkten alpha = %.3g är sämre', evals.A(j));
-    elseif sBest <= c*abs(S0)
-        why = sprintf('lutningen i bästa punkten alpha = %.3g är <= %.2g*|dF/dalpha(0)|', evals.A(j), c);
-    end
-end
-
 function s = fit_note(fit)
 % Markering i kolumnen "varför" när det valda polynomet är osäkert.
     s = '';
@@ -369,7 +377,7 @@ function opts = default_opts(opts)
     def = struct('h', 1e-3, 'dMin', 1e-4, 'c', 0.05, 'maxEvals', 25, ...
                  'alphaMin', 1e-10, 'minEvals', 1, 'showDegree', 0, 'saveFits', 0, ...
                  'shrinkAlphaMax', 1, 'verbose', 0, 'maxMethod', 'newton', 'nGrid', 1000, ...
-                 'maxLineSearch', 5);
+                 'maxLineSearch', 5, 'KPool', []);
     unknown = setdiff(fieldnames(opts), fieldnames(def));
     if ~isempty(unknown)
         error('Okänd parameter för linjesökningen: %s', strjoin(unknown, ', '));

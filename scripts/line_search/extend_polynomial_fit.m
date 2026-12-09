@@ -2,17 +2,25 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
     x, d, K, mu, varInd, evals, opts)
 % Utökning av linjesökningen mot variansgränsen (polen vid alpha = pole).
 %
-% Anropas av line_search_main bara när toppen ligger bortom linjesökningens
-% punkter: den bästa punkten är den längst till höger och lutningen där är
-% inte liten (se line_search_main). Punkterna ingår i det som returneras,
-% så den bästa av dem kan bli det valda steget.
+% Anropas av line_search_main efter varje sökning med polynom (om ext_enable
+% inte är 0), även när den bästa punkten inte är den längst till höger.
+% Punkterna ingår i det som returneras, så den bästa av dem kan bli det
+% valda steget.
 %
-%   Start: från den bästa punkten om den ligger vid eller bortom startAlpha,
-%          annars mäts startAlpha först.
+%   Start: startAlpha mäts alltid först (om den inte redan finns), oavsett
+%          var linjesökningens bästa punkt ligger.
 %   Steg:  jämnt i s = -log(1 - alpha/pole), tätare mot polen.
-%   Stopp: när den uppmätta lutningen i senaste punkten är <= 0 (maximum
-%          passerat och inringat), när inget steg återstår före polen,
-%          eller efter maxEvals punkter.
+%   Stopp: när polynomets dF/dalpha <= -derivativeThreshold, när inget
+%          steg återstår före alphaLimit, eller efter maxEvals punkter.
+%
+% Parallellt (opts.KPool satt, se kalmanOptimizeMain): stegen beror inte på
+% mätningarna, bara stoppet gör det. När en punkt behövs planeras därför
+% den och de följande (upp till batchSize, högst så många som maxEvals
+% tillåter) med samma stegregel, och alla mäts på en gång i
+% evaluate_points. Loopen nedan är oförändrad och hämtar värdena i tur och
+% ordning, så resultatet blir detsamma som seriellt; punkter efter stoppet
+% används inte. Saknas en punkt (t.ex. efter backtracking) planeras en ny
+% omgång från den.
 
     if nargin < 7 || isempty(opts)
         opts = struct();
@@ -54,21 +62,15 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
         extendedEvals.nr = NaN(size(extendedEvals.A));
     end
 
-    % Bästa punkten från linjesökningen
-    [~, jBest] = max(extendedEvals.F);
-    alphaBest = extendedEvals.A(jBest);
-
-    % Återanvänd startpunkten om den redan finns.
+    % Återanvänd startpunkten om den redan finns. Annars mäts startAlpha
+    % alltid först, även om linjesökningens bästa punkt ligger längre ut,
+    % så att utökningens punkter hamnar på samma s-värden i varje iteration.
     existing = find(abs(extendedEvals.A - alphaStart) <= ...
                     opts.duplicateTol, 1);
 
-    if alphaBest >= alphaStart
-        % Bästa punkten ligger redan vid eller bortom startAlpha: fortsätt
-        % därifrån mot polen i stället för att mäta startAlpha (som ligger
-        % till vänster om den bästa punkten och inte kan vara bättre).
-        alphaCurrent = alphaBest;
-        say(opts, '  Extension: startar från bästa punkten alpha = %.6f\n', alphaCurrent);
-    elseif ~isempty(existing)
+    cache = struct('alpha', [], 'F', [], 'G', [], 'failed', []);   % parallellt mätta punkter
+
+    if ~isempty(existing)
         alphaCurrent = extendedEvals.A(existing);
         say(opts, '  Extension: alpha = %.6f finns redan.\n', alphaCurrent);
     else
@@ -82,7 +84,8 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
             return
         end
 
-        [fTry, gTry] = kalmanObj(x + alphaTry*d, K, mu, varInd);
+        [fTry, gTry, cache] = evaluate_extension_point(x, d, K, mu, varInd, ...
+            alphaTry, extendedEvals.A, 1 + opts.maxEvals, cache, opts);
 
         if ~(isfinite(fTry) && all(isfinite(gTry)))
             extendedEvals.extensionReason = ...
@@ -109,18 +112,18 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
 
     while nNewEvals < opts.maxEvals
 
-        % Uppmätt lutning i senaste punkten. <= 0: maximum är passerat och
-        % ligger mellan den här punkten och den förra.
-        iCur = find(abs(extendedEvals.A - alphaCurrent) <= opts.duplicateTol, 1, 'last');
-        slope = extendedEvals.G(:, iCur)'*d;
+        % Polynomets lutning i senaste punkten (inte den uppmätta). Stopp
+        % först när den når -derivativeThreshold, alltså i praktiken nära
+        % polen: utökningen fortsätter förbi toppen, för stabilitet.
+        tCurrent = alphaCurrent / alphaMax;
+        derivative = poly_slope(extendedFit, tCurrent) / alphaMax;
 
         say(opts, '  Extension: alpha = %.6f, dF/dalpha = %+.6e\n', ...
-            alphaCurrent, slope);
+            alphaCurrent, derivative);
 
-        if slope <= 0
+        if derivative <= -opts.derivativeThreshold
             stopReason = sprintf( ...
-                'lutningen är %+.3e <= 0 vid alpha = %.4g, maximum passerat.', ...
-                slope, alphaCurrent);
+                'dF/dalpha nådde -%.3e.', opts.derivativeThreshold);
             break
         end
 
@@ -150,7 +153,8 @@ function [extendedFit, extendedEvals] = extend_polynomial_fit( ...
             continue
         end
 
-        [fTry, gTry] = kalmanObj(x + alphaTry*d, K, mu, varInd);
+        [fTry, gTry, cache] = evaluate_extension_point(x, d, K, mu, varInd, ...
+            alphaTry, extendedEvals.A, opts.maxEvals - nNewEvals, cache, opts);
 
         % Backtracking även om Kalman trots giltighetskontrollen ger NaN/Inf.
         if ~(isfinite(fTry) && all(isfinite(gTry)))
@@ -231,6 +235,66 @@ function [alphaTry, isValid] = find_valid_alpha( ...
 end
 
 
+function [fTry, gTry, cache] = evaluate_extension_point(x, d, K, mu, varInd, ...
+    alphaTry, knownA, nMax, cache, opts)
+% kalmanObj i x + alphaTry*d. Seriellt (opts.KPool tomt): direkt. Parallellt:
+% från cache om punkten redan är mätt, annars planeras alphaTry och upp
+% till batchSize - 1 följande punkter (högst nMax) och mäts på en gång.
+    if isempty(opts.KPool)
+        [fTry, gTry] = kalmanObj(x + alphaTry*d, K, mu, varInd);
+        return
+    end
+    i = find(cache.alpha == alphaTry, 1);
+    if isempty(i)
+        plan = plan_extension_alphas(x, d, K, varInd, alphaTry, knownA, ...
+                                     min(nMax, opts.batchSize), opts);
+        [F, G, failed] = evaluate_points(x, d, plan, mu, varInd, opts.KPool);
+        cache = struct('alpha', plan, 'F', F, 'G', G, 'failed', failed);
+        i = 1;
+    end
+    if cache.failed(i)
+        % Fel på en worker: kör om här, så att felet syns som seriellt
+        [fTry, gTry] = kalmanObj(x + alphaTry*d, K, mu, varInd);
+        return
+    end
+    fTry = cache.F(i);
+    gTry = cache.G(:, i);
+end
+
+function plan = plan_extension_alphas(x, d, K, varInd, alphaFirst, knownA, nMax, opts)
+% De alpha som utökningsloopen kommer att mäta från alphaFirst, om varje
+% mätning är giltig: samma stegregel, giltighetskontroll och dubblettkoll
+% som i loopen. Högst nMax punkter, alphaFirst först.
+    plan = alphaFirst;
+    known = [knownA(:)', alphaFirst];
+    alphaCurrent = alphaFirst;
+    for guard = 1:4*max(nMax, 1)
+        if numel(plan) >= nMax
+            break
+        end
+        cAlpha = opts.pole;
+        sCur   = -log(1 - alphaCurrent/cAlpha);
+        sNext  = sCur + opts.dS;
+        alphaTarget = min(cAlpha*(1 - exp(-sNext)), opts.alphaLimit);
+        if alphaTarget <= alphaCurrent + opts.duplicateTol
+            break
+        end
+        [alphaTry, isValid] = find_valid_alpha( ...
+            x, d, K, varInd, alphaCurrent, alphaTarget, opts);
+        if ~isValid
+            break
+        end
+        existing = find(abs(known - alphaTry) <= opts.duplicateTol, 1);
+        if ~isempty(existing)
+            alphaCurrent = known(existing);
+            continue
+        end
+        plan(end+1) = alphaTry; %#ok<AGROW>
+        known(end+1) = alphaTry; %#ok<AGROW>
+        alphaCurrent = alphaTry;
+    end
+end
+
 function print_row(opts, evals, fit, d)
 % Tabellrad för senaste punkten, i samma format som line_search_main.
     if isempty(opts.table) || ~opts.table.show
@@ -299,11 +363,14 @@ function opts = default_extension_opts(opts)
         'slopeFloor', 1e-8, ...
         'minStep', 1e-9, ...
         'maxStep', 0.05, ...
+        'derivativeThreshold', 1e6, ...
         'maxEvals', 50, ...
         'pole', 1/0.99, ...
         'verbose', false, ...
         'dS', 0.5, ...
         'duplicateTol', 1e-10, ...
+        'KPool', [], ...         % parallel.pool.Constant(K): mät parallellt
+        'batchSize', 1, ...      % punkter per parallell omgång (antal workers)
         'table', []);            % sätts av line_search_main: show, f0, firstNr
 
     unknown = setdiff(fieldnames(opts), fieldnames(def));
