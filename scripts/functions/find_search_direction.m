@@ -36,7 +36,7 @@ function [d, D] = find_search_direction(x, g, xLbd, D)
             messages{end+1} = 'gradient already lies in span(D); pruning directions with lowest g dot product';
             while norm_d < 1e-10 * norm(g) && ~isempty(D)
                 [~, removeIndex] = min(abs(D' * g));
-                D(:, removeIndex) = [];
+                D(:, 1:removeIndex) = []; % Remove the direction with the lowest dot product with g and all columns before it.
                 U = orth(D);
                 d = g - U * (U' * g);
                 norm_d = norm(d);

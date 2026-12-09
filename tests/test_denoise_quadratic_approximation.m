@@ -19,6 +19,30 @@ function testQuadraticFunction(testCase)
     runBothMethods(testCase, @quadraticFunctionForMethod);
 end
 
+function testCanUseFittedQDirection(testCase)
+    [f, g] = makeFunction(1);
+    center = [0.35; -0.2];
+    X = [0 1 -1 0 0.5 -0.5 0.3 center(1);
+         0 0  0 1 -1   0.5 -0.2 center(2)];
+    F = zeros(1, size(X, 2));
+    G = zeros(2, size(X, 2));
+    for i = 1:size(X, 2)
+        F(i) = f(X(:, i));
+        G(:, i) = g(X(:, i));
+    end
+    evals = struct('X', X, 'F', F, 'G', G);
+    weights = struct('w_xi', 1, 'wbar_xi', 1);
+    expectedDirection = g(center) / norm(g(center));
+
+    for method = [0, 1]
+        config = struct('fixed_or_exact', method, ...
+            'denoise_use_newton_direction', false);
+        d = denoise(center, f(center), g(center), eye(2), {evals}, 2, ...
+            [], [], [], -inf(2, 1), config, weights);
+        verifyEqual(testCase, d, expectedDirection, 'AbsTol', 1e-6);
+    end
+end
+
 function quadraticFunctionForMethod(testCase, method)
     [f, g] = makeFunction(1);
     checkDenoising(testCase, f, g, 11, method);

@@ -45,6 +45,19 @@ function d_prime = denoise(x, f, g, B, evalHist, noisy_size, K, mu, varInd, xLbd
         distanceWeightScale = config.denoise_distance_weight_scale;
     end
 
+    useNewtonDirection = true;
+    if isfield(config, 'denoise_use_newton_direction')
+        option = config.denoise_use_newton_direction;
+        if ~isscalar(option) || ...
+                ~(islogical(option) || ...
+                  (isnumeric(option) && isfinite(option) && ...
+                   any(option == [0, 1])))
+            error('denoise:InvalidNewtonDirectionOption', ...
+                'denoise_use_newton_direction must be true or false (or 1 or 0).');
+        end
+        useNewtonDirection = logical(option);
+    end
+
     [Q, q, c, e, ok] = get_quadratic_approx_in_subspace( ...
         X, F, G, B, config.fixed_or_exact, weights, ...
         logical(checkSpread), double(spreadRemovalMethod), distanceWeightScale);
@@ -58,17 +71,39 @@ function d_prime = denoise(x, f, g, B, evalHist, noisy_size, K, mu, varInd, xLbd
         error('denoise:NonFiniteDirection', 'The quadratic model produced a non-finite direction.');
     end
 
-    % Compute the search direction d_prime from the quadratic model.
-    qNorm = norm(q);
-    if qNorm == 0
+    % Choose either the regularized Newton direction or the fitted gradient.
+    if norm(q) == 0
         d_prime = zeros(size(q));
         return;
     end
-    Q = (Q + Q')/2;
-    eigenvalueFloor = 1e-10 * max(norm(Q, 2), eps);
-    regularization = max(0, eigenvalueFloor - min(eig(Q)));
-    Qregularized = Q + regularization * eye(size(Q));
-    d_prime = Qregularized \ q;
+    if useNewtonDirection
+        Q = (Q + Q')/2;
+        eigenvalues = eig(Q);
+        minEigenvalue = min(eigenvalues);
+        maxEigenvalue = max(eigenvalues);
+        curvatureScale = max(norm(Q, 2), eps);
+        eigenvalueFloor = 1e-10 * curvatureScale;
+        identity = eye(size(Q));
+
+        if maxEigenvalue >= 0
+            % Shift positive or indefinite curvature to a stable negative-definite model.
+            regularization = maxEigenvalue + curvatureScale;
+        else
+            % Keep negative curvature, moving eigenvalues away from zero if needed.
+            regularization = max(0, maxEigenvalue + eigenvalueFloor);
+        end
+        Qregularized = Q - regularization * identity;
+        d_prime = -(Qregularized \ q);
+    else
+        d_prime = q;
+        fprintf('[denoise] Using the fitted q direction.\n');
+    end
+
+    dNorm = norm(d_prime);
+    if ~isfinite(dNorm) || dNorm == 0
+        error('denoise:InvalidDirection', ...
+            'The quadratic model produced an invalid direction.');
+    end
     d_prime = d_prime / norm(d_prime);
 
     % Ascent direction: if the cosine of the angle between d_prime and g is
