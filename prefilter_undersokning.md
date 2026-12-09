@@ -17,8 +17,11 @@ oss ta fram v i båda stegen. Uppgift: "Sebbe kollar baspunkterna".
 
 ## Vad förfiltreringen gör
 
-Koden kommer från Alvas branch `pre-filtration-again` (commit `7e8d207`, borttagen på
-GitHub, sparad lokalt som `alva/pre-filtration-again`).
+Koden kommer från Alvas branch `pre-filtration-again` (commit `7e8d207`). Alva har sedan
+pushat `766ead2` (2026-12-09 19:54) där hon också sätter startpunkten före förfiltreringen
+(`prefilterStartPoint`/`dataStartPoint`), alltså samma rättning som här. Skillnader: hennes
+z̃ innehåller x^u och bruset sqrt(Σ^v/100), vår är bara g(x^s). Stäm av med Alva innan
+någon version går till main.
 
 1. `buildKalmanModel` bygger modellen som vanligt (PCA från `EUR100.mat`).
 2. `kalmanPrefilterPca` kör Kalmanfiltret på de riktiga priserna z_t och tar x_t^t
