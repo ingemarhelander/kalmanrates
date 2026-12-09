@@ -28,6 +28,18 @@ end
 if ~isfield(config, 'searchDirection')
     config.searchDirection = 'default';
 end
+if ~isfield(config, 'keepAllDirections')
+    config.keepAllDirections = true;
+end
+if ~isscalar(config.keepAllDirections) || ...
+        ~(islogical(config.keepAllDirections) || ...
+          (isnumeric(config.keepAllDirections) && ...
+           isfinite(config.keepAllDirections) && ...
+           any(config.keepAllDirections == [0, 1])))
+    error('kalmanrates:InvalidKeepAllDirections', ...
+          'keepAllDirections must be true or false (or 1 or 0).');
+end
+config.keepAllDirections = logical(config.keepAllDirections);
 if isstring(config.searchDirection) && isscalar(config.searchDirection)
     config.searchDirection = char(config.searchDirection);
 end
@@ -268,7 +280,8 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             [d, D] = find_search_direction(x, g, xLbd, D);
 
             %Make sure the last n search direction is stored as a base B and run noisy optimization
-            [D, B] = store_direction(D, d, noisy_size);
+            [D, B] = store_direction( ...
+                D, d, noisy_size, config.keepAllDirections);
             if size(D, 2) < noisy_size
                 [alpha, xNew, fNew, gNew, evals] = ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
@@ -377,6 +390,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         end
         
         iter = iter + 1;
+        fprintf('\n');
     end
 
     history = update_history(history, x, f, g); % last iterate; returned optimum may be earlier
@@ -504,8 +518,8 @@ function print_iteration(iter, alpha, f, fNew, g, gNew, evals)
             iter, alpha, fNew-f, fNew, norm(gNew), numel(evals.F) - 1);
 end
 
-function [D, B] = store_direction(D, d, noisy_size)
-% Keeps only the noisy_size most recent search directions (one per column).
+function [D, B] = store_direction(D, d, noisy_size, keepAllDirections)
+% B contains the noisy_size most recent directions; D optionally retains all.
     if isempty(D)
         D = d;
     else
@@ -514,8 +528,12 @@ function [D, B] = store_direction(D, d, noisy_size)
     if size(D, 2) >= noisy_size
         B = D(:, end-noisy_size+1:end);
     else
-    B = []; 
+        B = D;
     end
+    if ~keepAllDirections
+        D = B;
+    end
+
 end
 
 function degreeLog = init_degree_log(config, periods, runIndex)
