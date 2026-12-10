@@ -1,0 +1,8 @@
+Name,Passed,Failed,Incomplete,Duration,Details
+testPr119UiReview/opensAndDisplaysConfiguredDefaults,1,0,0,5.8696236,
+testPr119UiReview/reloadConfigUpdatesControls,1,0,0,2.0875893,
+testPr119UiReview/validShortRunShowsResultsAndReenablesRunButton,1,0,0,5.6594232,
+testPr119UiReview/invalidDateShowsErrorAndReenablesRunButton,1,0,0,2.0459774,
+testPr119UiReview/legacyResultsWithoutTimingOrStopReasonAreDisplayed,1,0,0,1.5544523,
+testPr119UiReview/supportedResumeConfigMustNotPreventAppOpening,0,1,1,0.7514811,
+testPr119UiReview/blankDatesFollowTheDisplayedConfigDefaultInstruction,0,1,0,2.7997941,

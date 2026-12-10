@@ -1,0 +1,47 @@
+{
+  "full": {
+    "total": 286,
+    "passed": 274,
+    "failed": 12,
+    "incomplete": 0
+  },
+  "p1_subset_of_full": {
+    "total": 94,
+    "passed": 82,
+    "failed": 12,
+    "incomplete": 0
+  },
+  "ai": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "incomplete": 0,
+    "composition": "4 main CG reference cases plus 2 unchanged historical Alva Huber tests"
+  },
+  "unique_total": 292,
+  "unique_passed": 280,
+  "known_requirement21_failures": [
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=fixedPoint,basis=xy,correction=default)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=fixedPoint,basis=xy,correction=configured)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=fixedPoint,basis=xz,correction=default)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=fixedPoint,basis=xz,correction=configured)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=direct,basis=xy,correction=default)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=direct,basis=xy,correction=configured)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=direct,basis=xz,correction=default)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=direct,basis=xz,correction=configured)"
+  ],
+  "existing_requirement43_model_diagnostics": [
+    "testP1DenoiseNoiseEquations/knownNoiseIsReducedInValuesAndGradients(method=fixedPoint,objective=quadratic)",
+    "testP1DenoiseNoiseEquations/knownNoiseIsReducedInValuesAndGradients(method=fixedPoint,objective=sine)",
+    "testP1DenoiseNoiseEquations/knownNoiseIsReducedInValuesAndGradients(method=direct,objective=quadratic)",
+    "testP1DenoiseNoiseEquations/knownNoiseIsReducedInValuesAndGradients(method=direct,objective=sine)"
+  ],
+  "new_ai_comparison": {
+    "total": 17,
+    "passed": 17
+  },
+  "new_regressions": 0,
+  "process_exit": 1,
+  "exit_reason": "assertSuccess on unchanged 8 requirement-21 failures and 4 model-f diagnostics; no license/startup error",
+  "technical_requirement48_scope": "CG/SVD and denoise/Huber optimisation subsystems; not an entire AI Kalman/MEX system"
+}
