@@ -358,13 +358,16 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             switch bestDirection
                 case 1
                     alpha = alphaSD; xNew = xSD; fNew = fSD; gNew = gSD;
+                    selectedDirection = dSteepest;
                     selectedEvals = evalsSD; directionName = 'SD';
                 case 2
                     alpha = alphaCG; xNew = xCG; fNew = fCG; gNew = gCG;
+                    selectedDirection = d;
                     selectedEvals = evalsCG; directionName = 'CG';
                 case 3
                     alpha = alphaDenoise; xNew = xDenoise;
                     fNew = fDenoise; gNew = gDenoise;
+                    selectedDirection = d_prime;
                     selectedEvals = evalsDenoise; directionName = 'denoise';
             end
 
@@ -385,12 +388,12 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             print_iteration(iter, alpha, f, fNew, g, gNew, selectedEvals);
             [x, f, g] = update_step(xNew, fNew, gNew);
 
-            % Only a selected denoising step changes/re-orthogonalizes the
-            % direction basis and its associated evaluation history.
-            if bestDirection == 3
-                [D, B, evalHist] = ReOrthoginalizeAndReOrganize( ...
-                    d_prime, D, B, evalHist, noisy_size, evalsDenoise);
-            end
+            % Re-orthogonalize the direction basis after EVERY selected step.
+            % The evaluation history follows the selected direction too:
+            % store_evals added this iteration's CG evaluations above, and
+            % ReOrganize replaces that newest entry with selectedEvals.
+            [D, B, evalHist] = ReOrthoginalizeAndReOrganize( ...
+                selectedDirection, D, B, evalHist, noisy_size, selectedEvals);
         end
 
         if f > fBest
@@ -596,7 +599,8 @@ end
 
 function [D, B, evalHist] = ReOrthoginalizeAndReOrganize(dprime, D, B, evalHist, noisy_size, evals)
     Dprime = ReOrthogonalize(dprime, D);
-    Bprime = Dprime(:, end-noisy_size+1:end);
+    firstB = max(1, size(Dprime, 2) - noisy_size + 1);
+    Bprime = Dprime(:, firstB:end);
     evalHistPrime = ReOrganize(evalHist, evals);
     D = Dprime;
     B = Bprime;

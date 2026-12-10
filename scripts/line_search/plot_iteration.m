@@ -70,17 +70,33 @@ function plot_iteration(history, evals, fNew, gNew, alpha, label, ...
     title(tl, sprintf('Iteration %d%s: %s', iter, suffix, evals.reason), 'Interpreter', 'none');
 
     % ---- Rad 1: optimeringens förlopp ----
+
+    % F (logaritmisk skala), utan iteration 0
     nexttile(tl, 1, [1 2]);
-    plot(0:iter, [history.fvals(:); fNew], '-o'); grid on
-    title('F'); xlabel('iteration (0 = start)');
+    fHistory = [history.fvals(:); fNew];
+    if numel(fHistory) > 1
+        semilogy(1:iter, fHistory(2:end), '-o');
+    end
+    grid on
+    title('F (log)');
+    xlabel('iteration');
 
+    % ||g|| (logaritmisk skala), utan iteration 0
     nexttile(tl, 3, [1 2]);
-    semilogy(0:iter, [history.normOfgrads(:); norm(gNew)], '-o'); grid on
-    title('||g||'); xlabel('iteration (0 = start)');
+    gHistory = [history.normOfgrads(:); norm(gNew)];
+    if numel(gHistory) > 1
+        semilogy(1:iter, gHistory(2:end), '-o');
+    end
+    grid on
+    title('||g|| (log)');
+    xlabel('iteration');
 
+    % Steglängd alpha
     nexttile(tl, 5, [1 2]);
-    semilogy(1:numel(history.stepSizes), history.stepSizes, '-o'); grid on
-    title('steglängd \alpha'); xlabel('iteration');
+    semilogy(1:numel(history.stepSizes), history.stepSizes, '-o');
+    grid on
+    title('steglängd \alpha');
+    xlabel('iteration');
 
     nFit = numel(evals.fit);
     if nFit == 0
