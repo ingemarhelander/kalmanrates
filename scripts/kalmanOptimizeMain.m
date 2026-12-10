@@ -1,7 +1,8 @@
 %% 
 % kalmanOptimizeMain.m
 % Gradient ascent for the Kalman objective, with polynomial line search
-% (line_search_main) or backtracking (line_search), chosen in the config.
+% (line_search_main), backtracking (line_search) or backtracking with the
+% derivative (line_search_derivative), chosen in the config.
 % Local functions at the end of the file (requires MATLAB R2016b or later).
 
 %% ------------------------------ Main ------------------------------------
@@ -470,8 +471,15 @@ function lineSearchFcn = select_line_search(config, K)
             end
             lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
                 line_search(x, f, g, d, K, mu, varInd);
+        case 'derivative'
+            if ~isempty(fieldnames(lsOpts))
+                warning('ls_ options are ignored by the derivative line search.');
+            end
+            lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
+                line_search_derivative(x, f, g, d, K, mu, varInd);
         otherwise
-            error('Unknown lineSearch in config: %s (use polynomial or backtracking)', method);
+            error(['Unknown lineSearch in config: %s ' ...
+                   '(use polynomial, backtracking or derivative)'], method);
     end
     fprintf('Line search: %s\n', lower(method));
 end
