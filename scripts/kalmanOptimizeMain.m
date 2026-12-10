@@ -55,6 +55,10 @@ maxIter = config.maxIter; % Maximum number of iterations
 mu = config.mu;
 noisy_size = config.noisy_size; % Dimension of noisy subspace
 plotLive = isfield(config, 'plot_live') && config.plot_live ~= 0;
+% Separate window for side-by-side SD/CG/denoising line-search comparison.
+if ~isfield(config, 'plot_direction_comparison')
+    config.plot_direction_comparison = 0;
+end
 periods = experimentPeriods(config); % In-sample, optimization and out-of-sample periods
 
 [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config);
@@ -216,18 +220,22 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
 
     % Direction comparison table (only created when enabled in config)
     if config.showDirectionTable
-        comparisonTable = table('Size', [0 5], ...
-            'VariableTypes', {'double', 'double', 'double', 'double', 'double'}, ...
-            'VariableNames', {'Iteration', 'Alpha', 'SteepestAscent', 'CG', 'Denoise'});
+        comparisonTable = table('Size', [0 7], ...
+            'VariableTypes', repmat({'double'}, 1, 7), ...
+            'VariableNames', {'Iteration', 'AlphaSD', 'ImprovementSD', ...
+                              'AlphaCG', 'ImprovementCG', ...
+                              'AlphaDenoise', 'ImprovementDenoise'});
 
         % Live comparison window
-        fig = uifigure('Name', sprintf('Direction Comparison - Run %d', runIndex), ...
-            'Position', [300 300 850 400]);
+        fig = uifigure('Name', sprintf('Line-search comparison - Run %d', runIndex), ...
+            'Position', [300 300 1100 400]);
 
         comparisonUI = uitable(fig, ...
             'Data', table2cell(comparisonTable), ...
-            'ColumnName', {'Iteration', 'Alpha', 'Steepest Ascent', 'CG', 'Denoise'}, ...
-            'Position', [20 20 810 360]);
+            'ColumnName', {'Iteration', 'Alpha SD', 'Delta f SD', ...
+                           'Alpha CG', 'Delta f CG', ...
+                           'Alpha denoise', 'Delta f denoise'}, ...
+            'Position', [20 20 1060 360]);
     end
 
     % Bästa punkten hittills. Linjesökningen tar den minst dåliga punkten
@@ -264,111 +272,129 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         save_progress(runIndex, history, x, f, false);
 
         xStart = x;
-        % Steepest descent if requested in the config; otherwise CG and denoising.
+        % Steepest descent if requested in the config; otherwise compare
+        % steepest ascent, CG and (when available) denoising from the SAME x.
         if strcmpi(config.searchDirection, 'SD')
             d = find_sd_direction(x, g, xLbd, strcmpi(config.lineSearch, 'polynomial'));
             [alpha, xNew, fNew, gNew, evals] = ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
-            alphaCompare = alpha;
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
             history.stepSizes(end + 1, 1) = alpha;
             if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'SD'); end
             print_iteration(iter, alpha, f, fNew, g, gNew, evals);
             [x, f, g] = update_step(xNew, fNew, gNew);
 
-        % Normal case: CG and denoising
         else
             [d, D] = find_search_direction(x, g, xLbd, D);
+            [D, B] = store_direction(D, d, noisy_size, config.keepAllDirections);
 
-            %Make sure the last n search direction is stored as a base B and run noisy optimization
-            [D, B] = store_direction( ...
-                D, d, noisy_size, config.keepAllDirections);
-            if size(D, 2) < noisy_size
-                [alpha, xNew, fNew, gNew, evals] = ...
+            % Every direction gets its own full line search. In particular,
+            % CG is no longer skipped when the noisy subspace is full.
+            dSteepest = find_sd_direction( ...
+                x, g, xLbd, strcmpi(config.lineSearch, 'polynomial'));
+
+            [alphaSD, ~, ~, ~, evalsSD] = ...
+                lineSearchFcn(x, f, g, dSteepest, K, mu, varInd, 0);
+            [alphaCG, ~, ~, ~, evalsCG] = ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
-                alphaCompare = alpha;
-            else
-                [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d, K, mu, varInd, 1); 
-                alphaCompare = alpha;
-            end
 
-            % Utökningen mot polen görs i line_search_main (ext_-raderna i
-            % config), utom i den enkla sökningen (isSimple = 1). När D är
-            % full tas CG-steget inte: punkterna går bara till denoise.
-            degreeLog = store_degree_log(degreeLog, evals, iter, false);
+            degreeLog = store_degree_log(degreeLog, evalsSD, iter, false);
+            degreeLog = store_degree_log(degreeLog, evalsCG, iter, false);
+            evalHist = store_evals(evalHist, evalsCG, noisy_size);
 
-            %Print and update history
-            history.stepSizes(end+1, 1) = alpha;
-            evalHist = store_evals(evalHist, evals, noisy_size);
-
-            if plotLive
-                plot_iteration(history, evals, fNew, gNew, alpha, 'CG');
-            end
-
-            % Compare all directions from the same starting point
-            % using the CG line search step length.
-            % Calculate denoising direction when the noisy subspace is full.
-            % This is needed for the actual optimization, even if the table is disabled.
+            % Denoising direction is only defined once the noisy subspace is full.
             d_prime = [];
-
+            alphaDenoise = NaN;
+            evalsDenoise = [];
             if size(D, 2) >= noisy_size
                 d_prime = denoise(x, f, g, B, evalHist, noisy_size, ...
                     K, mu, varInd, xLbd, config, weights);
+                if ~isempty(d_prime) && any(d_prime)
+                    [alphaDenoise, ~, ~, ~, evalsDenoise] = ...
+                        lineSearchFcn(x, f, g, d_prime, K, mu, varInd, 0);
+                    degreeLog = store_degree_log(degreeLog, evalsDenoise, iter, true);
+                end
             end
 
-            % Compare all directions from the same starting point
-            % using the CG line search step length.
+            % Re-evaluate the three line-search candidates with kalmanObj.
+            % This makes the comparison use the actual objective change,
+            % rather than a shared step length or a fitted polynomial value.
+            [deltaSD, xSD, fSD, gSD] = evaluate_direction( ...
+                x, dSteepest, alphaSD, f, K, mu, varInd, xLbd);
+            [deltaCG, xCG, fCG, gCG] = evaluate_direction( ...
+                x, d, alphaCG, f, K, mu, varInd, xLbd);
+
+            deltaDenoise = NaN;
+            xDenoise = []; fDenoise = []; gDenoise = [];
+            if ~isempty(d_prime) && any(d_prime) && isfinite(alphaDenoise)
+                [deltaDenoise, xDenoise, fDenoise, gDenoise] = ...
+                    evaluate_direction(x, d_prime, alphaDenoise, f, ...
+                                       K, mu, varInd, xLbd);
+            end
+
+            improvements = [deltaSD, deltaCG, deltaDenoise];
+            fprintf(['Direction comparison (delta f): SD %+.4e (alpha %.3e), ' ...
+                     'CG %+.4e (alpha %.3e), denoise %+.4e (alpha %.3e)\n'], ...
+                    deltaSD, alphaSD, deltaCG, alphaCG, ...
+                    deltaDenoise, alphaDenoise);
+
             if config.showDirectionTable
-
-                if norm(g) > 1e-12
-                    dSteepest = g / norm(g);
-
-                    deltaSteepest = evaluate_direction( ...
-                        x, dSteepest, alphaCompare, f, K, mu, varInd, xLbd);
-                else
-                    deltaSteepest = NaN;
-                end
-
-                % CG improvement from its own line search
-                deltaCG = fNew - f;
-
-                % Denoise comparison is only available when B is full
-                deltaDenoise = NaN;
-
-                if ~isempty(d_prime) && any(d_prime)
-                    deltaDenoise = evaluate_direction( ...
-                        x, d_prime, alphaCompare, f, K, mu, varInd, xLbd);
-                end
-
-                % Add results to the table
-                comparisonTable(end+1,:) = ...
-                    {iter, alphaCompare, deltaSteepest, deltaCG, deltaDenoise};
-
+                comparisonTable(end+1,:) = {iter, alphaSD, deltaSD, ...
+                    alphaCG, deltaCG, alphaDenoise, deltaDenoise};
                 if isvalid(comparisonUI)
                     comparisonUI.Data = table2cell(comparisonTable);
                     drawnow limitrate;
                 end
-
             end
 
-            if size(D, 2) < noisy_size
-                print_iteration(iter, alpha, f, fNew, g, gNew, evals);
-                [x, f, g] = update_step(xNew, fNew, gNew);
-            else
-                if ~any(d_prime)
-                    fprintf(['Denoising produced no feasible direction; ' ...
-                             'skipping its line search.\n']);
-                else
-                    [alpha, xNew, fNew, gNew, evals] = ...
-                        lineSearchFcn(x, f, g, d_prime, K, mu, varInd, 0);
-                    if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'denoise'); end
-                    degreeLog = store_degree_log(degreeLog, evals, iter, true);
-                    print_iteration(iter, alpha, f, fNew, g, gNew, evals);
-                    [x, f, g] = update_step(xNew, fNew, gNew);
-                    [D, B, evalHist] = ReOrthoginalizeAndReOrganize( ...
-                        d_prime, D, B, evalHist, noisy_size, evals);
-                end
+            % Select the feasible candidate with the largest actual increase.
+            valid = find(isfinite(improvements));
+            if isempty(valid)
+                fprintf('No feasible candidate from SD, CG or denoising; stopping.\n');
+                break;
             end
+            [~, localBest] = max(improvements(valid));
+            bestDirection = valid(localBest);
+
+            switch bestDirection
+                case 1
+                    alpha = alphaSD; xNew = xSD; fNew = fSD; gNew = gSD;
+                    selectedDirection = dSteepest;
+                    selectedEvals = evalsSD; directionName = 'SD';
+                case 2
+                    alpha = alphaCG; xNew = xCG; fNew = fCG; gNew = gCG;
+                    selectedDirection = d;
+                    selectedEvals = evalsCG; directionName = 'CG';
+                case 3
+                    alpha = alphaDenoise; xNew = xDenoise;
+                    fNew = fDenoise; gNew = gDenoise;
+                    selectedDirection = d_prime;
+                    selectedEvals = evalsDenoise; directionName = 'denoise';
+            end
+
+            history.stepSizes(end+1, 1) = alpha;
+            % Keep the original detailed live plot (including derivative,
+            % degree diagnostics, etc.) controlled only by plot_live.
+            if plotLive
+                plot_iteration(history, selectedEvals, fNew, gNew, alpha, directionName);
+            end
+
+            % The new side-by-side comparison has its own independent switch
+            % and its own figure tag; it never replaces the original plot.
+            if config.plot_direction_comparison ~= 0
+                plot_direction_comparison(history, evalsSD, alphaSD, ...
+                    evalsCG, alphaCG, evalsDenoise, alphaDenoise, ...
+                    [deltaSD, deltaCG, deltaDenoise], directionName, runIndex);
+            end
+            print_iteration(iter, alpha, f, fNew, g, gNew, selectedEvals);
+            [x, f, g] = update_step(xNew, fNew, gNew);
+
+            % Re-orthogonalize the direction basis after EVERY selected step.
+            % The evaluation history follows the selected direction too:
+            % store_evals added this iteration's CG evaluations above, and
+            % ReOrganize replaces that newest entry with selectedEvals.
+            [D, B, evalHist] = ReOrthoginalizeAndReOrganize( ...
+                selectedDirection, D, B, evalHist, noisy_size, selectedEvals);
         end
 
         if f > fBest
@@ -581,7 +607,8 @@ end
 
 function [D, B, evalHist] = ReOrthoginalizeAndReOrganize(dprime, D, B, evalHist, noisy_size, evals)
     Dprime = ReOrthogonalize(dprime, D);
-    Bprime = Dprime(:, end-noisy_size+1:end);
+    firstB = max(1, size(Dprime, 2) - noisy_size + 1);
+    Bprime = Dprime(:, firstB:end);
     evalHistPrime = ReOrganize(evalHist, evals);
     D = Dprime;
     B = Bprime;
@@ -1162,23 +1189,147 @@ function extensionOpts = select_extension_opts(config)
     end
 end
 
-function deltaF = evaluate_direction(x, d, alpha, fStart, ...
-        K, mu, varInd, xLbd)
+function [deltaF, xCandidate, fCandidate, gCandidate] = evaluate_direction( ...
+        x, d, alpha, fStart, K, mu, varInd, xLbd)
 
-    xCandidate = x + alpha * d;
+    deltaF = NaN;
+    xCandidate = [];
+    fCandidate = NaN;
+    gCandidate = [];
 
-    % Check lower bounds and finite values
-    if any(xCandidate < xLbd) || any(~isfinite(xCandidate))
-        deltaF = NaN;
+    if isempty(d) || ~isfinite(alpha) || any(~isfinite(d))
         return;
     end
 
-    [fCandidate, ~] = kalmanObj(xCandidate, K, mu, varInd);
+    xCandidate = x + alpha * d;
 
-    if ~isreal(fCandidate) || ~isfinite(fCandidate)
-        deltaF = NaN;
+    % Check lower bounds and finite values before evaluating the objective.
+    if any(xCandidate < xLbd) || any(~isfinite(xCandidate))
+        xCandidate = [];
+        return;
+    end
+
+    [fCandidate, gCandidate] = kalmanObj(xCandidate, K, mu, varInd);
+
+    if ~isreal(fCandidate) || ~isfinite(fCandidate) || ...
+            any(~isfinite(gCandidate))
+        xCandidate = [];
+        fCandidate = NaN;
+        gCandidate = [];
         return;
     end
 
     deltaF = fCandidate - fStart;
+end
+
+function plot_direction_comparison(history, evalsSD, alphaSD, ...
+        evalsCG, alphaCG, evalsDenoise, alphaDenoise, improvements, selectedName, runIndex)
+% One live figure, one tab per iteration, with the three line searches side by side.
+% Each panel shows the final ML polynomial (when available), its observations,
+% and the alpha selected by that line search. Backtracking has no polynomial.
+
+    maxTabs = 100;
+    [fig, tabs] = get_direction_figure(runIndex);
+    iter = numel(history.fvals);
+    tab = uitab(tabs, 'Title', sprintf('Iter %d', iter));
+    while numel(tabs.Children) > maxTabs
+        delete(tabs.Children(1));
+    end
+
+    tl = tiledlayout(tab, 1, 3, 'TileSpacing', 'compact', 'Padding', 'compact');
+    title(tl, sprintf('Run %d, iteration %d — vald riktning: %s', ...
+        runIndex, iter, selectedName), 'Interpreter', 'none');
+
+    plot_one_direction(tl, 1, 'Steepest ascent (SD)', evalsSD, alphaSD, improvements(1));
+    plot_one_direction(tl, 2, 'Conjugate gradient (CG)', evalsCG, alphaCG, improvements(2));
+    plot_one_direction(tl, 3, 'Denoising', evalsDenoise, alphaDenoise, improvements(3));
+
+    tabs.SelectedTab = tab;
+    drawnow;
+end
+
+function plot_one_direction(tl, tileIndex, panelTitle, evals, alpha, improvement)
+    ax = nexttile(tl, tileIndex);
+    hold(ax, 'on'); grid(ax, 'on'); box(ax, 'on');
+    title(ax, panelTitle, 'Interpreter', 'none');
+    xlabel(ax, '\alpha');
+    ylabel(ax, 'F - F_0');
+
+    if isempty(evals) || ~isstruct(evals)
+        text(ax, 0.5, 0.5, 'Ingen linjesökning tillgänglig', ...
+            'Units', 'normalized', 'HorizontalAlignment', 'center');
+        return;
+    end
+
+    if isfield(evals, 'A') && isfield(evals, 'F') && ...
+            ~isempty(evals.A) && ~isempty(evals.F)
+        aPts = evals.A(:);
+        fPts = evals.F(:);
+        f0 = fPts(1);
+        plot(ax, aPts, fPts - f0, 'ko', 'MarkerFaceColor', 'k', ...
+            'DisplayName', 'observationer');
+    else
+        aPts = [];
+        f0 = NaN;
+    end
+
+    hasFit = isfield(evals, 'fit') && ~isempty(evals.fit) && ...
+        iscell(evals.fit) && ~isempty(evals.fit{end}) && ...
+        isfield(evals, 'fitAlphaMax') && ~isempty(evals.fitAlphaMax) && ...
+        ~isempty(evals.fitAlphaMax{end}) && ~isempty(aPts);
+
+    if hasFit
+        fit = evals.fit{end};
+        scale = evals.fitAlphaMax{end};
+        aMax = max(aPts);
+        if isfinite(alpha), aMax = max(aMax, alpha); end
+        aGrid = linspace(min([0; aPts]), max(aMax, eps), 600)';
+        tGrid = aGrid ./ scale;
+        try
+            fCurve = poly_value(fit, tGrid) - f0;
+            plot(ax, aGrid, fCurve, '-', 'LineWidth', 2, ...
+                'DisplayName', sprintf('ML-polynom (grad %d)', numel(fit.y)-1));
+        catch plotError
+            text(ax, 0.5, 0.82, ['Kunde inte rita polynomet: ' plotError.message], ...
+                'Units', 'normalized', 'HorizontalAlignment', 'center', ...
+                'Interpreter', 'none');
+        end
+    elseif isfield(evals, 'A')
+        text(ax, 0.5, 0.78, 'Ingen ML-polynomanpassning i denna sökning', ...
+            'Units', 'normalized', 'HorizontalAlignment', 'center');
+    else
+        text(ax, 0.5, 0.5, 'Ingen polynomdata (t.ex. backtracking)', ...
+            'Units', 'normalized', 'HorizontalAlignment', 'center');
+    end
+
+    if isfinite(alpha)
+        xline(ax, alpha, 'r-', sprintf('\alpha = %.4g', alpha), ...
+            'LineWidth', 1.5, 'LabelVerticalAlignment', 'middle');
+    end
+    if isfinite(improvement)
+        subtitle(ax, sprintf('\Delta f = %+.4e', improvement));
+    else
+        subtitle(ax, '\Delta f = ej tillgänglig');
+    end
+    legend(ax, 'show', 'Location', 'best');
+end
+
+function [fig, tabs] = get_direction_figure(runIndex)
+% Reuse the dedicated comparison window for this run, or create it.
+    tag = sprintf('kalmanDirectionLineSearchLive_%d', runIndex);
+    fig = findobj('Type', 'figure', 'Tag', tag);
+    if ~isempty(fig)
+        fig = fig(1);
+        tabs = findobj(fig, 'Type', 'uitabgroup');
+        if ~isempty(tabs)
+            tabs = tabs(1);
+            return;
+        end
+        delete(fig);
+    end
+    fig = figure('Tag', tag, ...
+        'Name', sprintf('Linjesökning – riktningsjämförelse (run %d)', runIndex), ...
+        'NumberTitle', 'off', 'Units', 'normalized', ...
+        'Position', [0.03 0.08 0.94 0.78]);
+    tabs = uitabgroup(fig, 'Units', 'normalized', 'Position', [0 0 1 1]);
 end
