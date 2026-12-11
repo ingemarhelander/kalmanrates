@@ -80,6 +80,16 @@ end
 
 config.showDirectionTable = config.showDirectionTable ~= 0;
 
+% Out-of-sample every oos_every iterations (0 or missing row: only at the end).
+if ~isfield(config, 'oos_every'), config.oos_every = 0; end
+if ~isscalar(config.oos_every) || config.oos_every < 0 || config.oos_every ~= floor(config.oos_every)
+    error('oos_every must be a nonnegative integer.');
+end
+oosCheck = struct('every', 0, 'K', [], 'times', []);
+if config.oos_every > 0 && ~isempty(periods.outOfSampleStart)
+    oosCheck = struct('every', config.oos_every, 'K', data.K, 'times', data.times);
+end
+
 % start_point resume: every chosen run continues from its last point, with
 % its path so far; numStarts and startPerturbation are not used.
 if ~isempty(resume)
@@ -130,7 +140,7 @@ for k = 1:numStarts
     results{k} = run_single_start( ...
         startPoints(:, k), K, mu, varInd, xLbd, ...
         noisy_size, maxIter, config, lineSearchFcn, weights, periods, k, plotLive, ...
-        priorHistories{k});
+        priorHistories{k}, oosCheck);
     fprintf('Run %d final objective: %.8g (%d iterations)\n', ...
         k, results{k}.fFinal, results{k}.iterations);
 end
@@ -182,7 +192,11 @@ fprintf('\nTotal kalmanOptimizeMain runtime: %02d:%02d:%05.2f\n', ...
 
 function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         maxIter, config, lineSearchFcn, weights, periods, runIndex, plotLive, ...
-        priorHistory)
+        priorHistory, oosCheck)
+% oosCheck: out-of-sample every oosCheck.every iterations at the best point
+% so far (every 0: never); K and times are the whole model (data.K/times).
+% The checkpoints go to history.oosCheckpoints and the progress file, so
+% they are kept also when the run is stopped.
 % priorHistory: the path so far of a resumed run ([] for a new run). Its
 % last point is x0 and is retained without rewriting. The search directions
 % (D, B) and evalHist are not saved, so a resumed run starts with the
@@ -199,6 +213,10 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     else
         history = priorHistory;
     end
+    if ~isfield(history, 'oosCheckpoints')
+        history.oosCheckpoints = struct('iter', {}, 'f', {}, 'x', {}, 'result', {});
+    end
+    oosStart = [];   % out-of-sample at x0, computed at the first checkpoint
     if ~(isfinite(f) && all(isfinite(g)))
         % A perturbed start can give an invalid objective; skip that run.
         fprintf('Run %d: the start point gives a non-finite objective; skipped.\n', runIndex);
@@ -375,6 +393,12 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             xBest = x;  fBest = f;  gBest = g;
         end
 
+        if oosCheck.every > 0 && mod(iter, oosCheck.every) == 0
+            [history, oosStart] = oos_checkpoint(history, oosStart, oosCheck, ...
+                x0, xBest, fBest, iter, varInd, periods, runIndex);
+            save_progress(runIndex, history, x, f, false);
+        end
+
         if isequal(x, xStart)
             stalls = stalls + 1;
             if stalls >= 3
@@ -418,6 +442,27 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     seconds = mod(elapsed, 60);
     fprintf('Run %d total time: %02d:%02d:%05.2f\n', runIndex, hours, minutes, seconds);
 
+end
+
+function [history, oosStart] = oos_checkpoint(history, oosStart, oosCheck, ...
+        x0, xBest, fBest, iter, varInd, periods, runIndex)
+% Out-of-sample at the best point so far, printed and added to
+% history.oosCheckpoints. A failure never stops the optimization.
+    try
+        t = tic;
+        if isempty(oosStart)
+            oosStart = evaluateOutOfSample(oosCheck.K, oosCheck.times, x0, varInd, periods);
+        end
+        r = evaluateOutOfSample(oosCheck.K, oosCheck.times, xBest, varInd, periods);
+        history.oosCheckpoints(end+1) = struct('iter', iter, 'f', fBest, 'x', xBest, 'result', r);
+        fprintf(['Out-of-sample, run %d, iteration %d (best point so far, f = %.8g): ' ...
+                 'IS %.4f (start %.4f), OOS %.4f (start %.4f) per day  [%.1f s]\n'], ...
+                runIndex, iter, fBest, r.optimizePerDay, oosStart.optimizePerDay, ...
+                r.perDay, oosStart.perDay, toc(t));
+    catch err
+        warning('kalmanrates:OosCheckpointFailed', ...
+                'Out-of-sample at iteration %d failed: %s', iter, err.message);
+    end
 end
 
 function stop = fulfills_stop_criterion(g, iter, maxIter)
@@ -835,7 +880,8 @@ function r = run_record(res)
     h = res.history;
     r = struct('xInit', h.xInit, 'x', res.xFinal, 'f', res.fFinal, 'g', res.gFinal, ...
                'iterations', res.iterations, 'xs', h.xs, 'fvals', h.fvals, ...
-               'normOfgrads', h.normOfgrads, 'stepSizes', h.stepSizes, 'done', true);
+               'normOfgrads', h.normOfgrads, 'stepSizes', h.stepSizes, 'done', true, ...
+               'oosCheckpoints', {h.oosCheckpoints});
 end
 
 function init_progress(numStarts, K, varInd, periods, resumeContext)
@@ -857,7 +903,8 @@ function init_progress(numStarts, K, varInd, periods, resumeContext)
     % xs is the whole path (one column per iteration), so a stopped run can
     % be continued with start_point resume and resume_file kalmanOptimizeProgress.mat
     p.runs = repmat(struct('fvals', [], 'normOfgrads', [], 'x', [], 'f', NaN, ...
-                           'done', false, 'xInit', [], 'xs', [], 'stepSizes', []), ...
+                           'done', false, 'xInit', [], 'xs', [], 'stepSizes', [], ...
+                           'oosCheckpoints', []), ...
                     numStarts, 1);
     write_progress(p);
 end
@@ -875,6 +922,9 @@ function save_progress(runIndex, history, x, f, done)
         p.runs(runIndex).xInit = history.xInit;
         p.runs(runIndex).xs = history.xs;
         p.runs(runIndex).stepSizes = history.stepSizes;
+        if isfield(history, 'oosCheckpoints')
+            p.runs(runIndex).oosCheckpoints = history.oosCheckpoints;
+        end
         p.runs(runIndex).done = done;
         p.updatedAt = datestr(now, 'yyyy-mm-dd HH:MM:SS');
         write_progress(p);
