@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-10",
+  "previous_main": "26e482f194dee3277482036f24587b39eeff9459",
+  "main": "c8d87131f51d49f2a9d7b332930916c3a86b87df",
+  "fix_commit": "bf6d1678d4be81c624a55f70aae7b2ee62b30e7b",
+  "tests": {
+    "total": 14,
+    "passed": 14,
+    "failed": 0,
+    "incomplete": 0
+  },
+  "full_suite_rerun": false,
+  "ci": {
+    "run_id": 48563330592,
+    "status": "success"
+  },
+  "pr119": {
+    "head": "3307c1ce53a7beaf41f3208928dce633033cce5f",
+    "merged": false,
+    "mergeable": false
+  },
+  "pr123": {
+    "merged": true
+  },
+  "other_branch_heads": {
+    "122-choose-best-direction-in-each-iteration": "ad91e0f07c43d53ae66cb6b61c9cbe5a50c21c97",
+    "pre-filtration-again": "766ead22a6b1658367bc7b7319197d75c05a9afb",
+    "examine_prefilter": "d09dcc4aa407c1148758475eab3643ce636f18a4"
+  },
+  "local_production_files_changed": false,
+  "published": false
+}

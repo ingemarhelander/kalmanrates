@@ -1,7 +1,8 @@
 %% 
 % kalmanOptimizeMain.m
 % Gradient ascent for the Kalman objective, with polynomial line search
-% (line_search_main) or backtracking (line_search), chosen in the config.
+% (line_search_main), backtracking (line_search) or backtracking with the
+% derivative (line_search_derivative), chosen in the config.
 % Local functions at the end of the file (requires MATLAB R2016b or later).
 
 %% ------------------------------ Main ------------------------------------
@@ -28,6 +29,18 @@ end
 if ~isfield(config, 'searchDirection')
     config.searchDirection = 'default';
 end
+if ~isfield(config, 'keepAllDirections')
+    config.keepAllDirections = true;
+end
+if ~isscalar(config.keepAllDirections) || ...
+        ~(islogical(config.keepAllDirections) || ...
+          (isnumeric(config.keepAllDirections) && ...
+           isfinite(config.keepAllDirections) && ...
+           any(config.keepAllDirections == [0, 1])))
+    error('kalmanrates:InvalidKeepAllDirections', ...
+          'keepAllDirections must be true or false (or 1 or 0).');
+end
+config.keepAllDirections = logical(config.keepAllDirections);
 if isstring(config.searchDirection) && isscalar(config.searchDirection)
     config.searchDirection = char(config.searchDirection);
 end
@@ -272,7 +285,8 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             [d, D] = find_search_direction(x, g, xLbd, D);
 
             %Make sure the last n search direction is stored as a base B and run noisy optimization
-            [D, B] = store_direction(D, d, noisy_size);
+            [D, B] = store_direction( ...
+                D, d, noisy_size, config.keepAllDirections);
             if size(D, 2) < noisy_size
                 [alpha, xNew, fNew, gNew, evals] = ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
@@ -387,6 +401,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         end
         
         iter = iter + 1;
+        fprintf('\n');
     end
 
     history = update_history(history, x, f, g); % last iterate; returned optimum may be earlier
@@ -468,8 +483,15 @@ function lineSearchFcn = select_line_search(config, K)
             end
             lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
                 line_search(x, f, g, d, K, mu, varInd);
+        case 'derivative'
+            if ~isempty(fieldnames(lsOpts))
+                warning('ls_ options are ignored by the derivative line search.');
+            end
+            lineSearchFcn = @(x, f, g, d, K, mu, varInd, isSimple) ...
+                line_search_derivative(x, f, g, d, K, mu, varInd);
         otherwise
-            error('Unknown lineSearch in config: %s (use polynomial or backtracking)', method);
+            error(['Unknown lineSearch in config: %s ' ...
+                   '(use polynomial, backtracking or derivative)'], method);
     end
     fprintf('Line search: %s\n', lower(method));
 end
@@ -516,8 +538,8 @@ function print_iteration(iter, alpha, f, fNew, g, gNew, evals)
             iter, alpha, fNew-f, fNew, norm(gNew), numel(evals.F) - 1);
 end
 
-function [D, B] = store_direction(D, d, noisy_size)
-% Keeps only the noisy_size most recent search directions (one per column).
+function [D, B] = store_direction(D, d, noisy_size, keepAllDirections)
+% B contains the noisy_size most recent directions; D optionally retains all.
     if isempty(D)
         D = d;
     else
@@ -526,8 +548,12 @@ function [D, B] = store_direction(D, d, noisy_size)
     if size(D, 2) >= noisy_size
         B = D(:, end-noisy_size+1:end);
     else
-    B = []; 
+        B = D;
     end
+    if ~keepAllDirections
+        D = B;
+    end
+
 end
 
 function degreeLog = init_degree_log(config, periods, runIndex)

@@ -1,0 +1,52 @@
+{
+  "base": "c8d87131f51d49f2a9d7b332930916c3a86b87df",
+  "date": "2026-12-10",
+  "matlab": "R2026b Update 1 PCWIN64",
+  "counts": {
+    "p1": {
+      "total": 94,
+      "passed": 82,
+      "failed": 12,
+      "incomplete": 0
+    },
+    "tests": {
+      "total": 293,
+      "passed": 281,
+      "failed": 12,
+      "incomplete": 0
+    },
+    "ai": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "incomplete": 0
+    }
+  },
+  "unique_total": 297,
+  "unique_passed": 285,
+  "unique_failed": 12,
+  "failed_names": [
+    "testP1DenoiseNoiseEquations/knownNoiseIsReducedInValuesAndGradients(method=direct,objective=quadratic)",
+    "testP1DenoiseNoiseEquations/knownNoiseIsReducedInValuesAndGradients(method=direct,objective=sine)",
+    "testP1DenoiseNoiseEquations/knownNoiseIsReducedInValuesAndGradients(method=fixedPoint,objective=quadratic)",
+    "testP1DenoiseNoiseEquations/knownNoiseIsReducedInValuesAndGradients(method=fixedPoint,objective=sine)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=direct,basis=xy,correction=configured)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=direct,basis=xy,correction=default)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=direct,basis=xz,correction=configured)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=direct,basis=xz,correction=default)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=fixedPoint,basis=xy,correction=configured)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=fixedPoint,basis=xy,correction=default)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=fixedPoint,basis=xz,correction=configured)",
+    "testP1DenoiseSubspace/ascentCorrectionMustNotLeaveSubspace(method=fixedPoint,basis=xz,correction=default)"
+  ],
+  "same_failures_as_previous_full_run": true,
+  "mex": "Locally compiled ignored testAdCountsMex.mexw64 used, not published",
+  "pct_workers_verified": false,
+  "ci_workflow_modified": false,
+  "production_modified": false,
+  "assertions_weakened": false,
+  "expected_process_exit": 1,
+  "reason_for_exit": "assertSuccess on 8 known requirement-21 violations and 4 stronger requirement-43 model diagnostics",
+  "scope": "9 new P1 classes, 2 fixtures, runner, 2 status documents and selected evidence; existing subspace test unchanged",
+  "published_log_formatting": "Trailing whitespace stripped; original log retained locally."
+}

@@ -1,0 +1,15 @@
+Kalmanrates MEX package - Windows x64 / MATLAB R2026b
+Prepared: 2026-11-11
+Source revision: 30a0140106026f4a86cce078cf376e7ac2e190fb
+Likelihood and AD test built with MATLAB R2026b Update 1, MSVC 2022, Boost 1.67.0.
+mexPortfolio is the existing Jorgen-provided binary, reused and tested on this platform.
+No source data, compiler, Boost headers, or MATLAB license is included.
+Extract into the repository root, preserving mex/ and tests/mex/.
+Tests: 7 MATLAB tests passed; the 250-date objective/gradient exactly match the old likelihood;
+central differences and one optimization step passed. Full optimization/history not verified.
+Use matching MATLAB/platform binaries; older MATLAB releases may require rebuilding.
+
+Binary SHA256:
+mex/mexKalmanLogLikelihood.mexw64  095daede826e6bbdfe09a5c77b22961bf0e12f81b4fb032b253aaf4a46890ec3
+mex/mexPortfolio.mexw64  27beb2f0d6e9427a935ef76e1da2ba735dd69b89e4547a8945222b71651d2eab
+tests/mex/testAdCountsMex.mexw64  381426c869bd3dac2d150af50e89eab0abba4ec2d6f4fe525bd28f9d25592c8b

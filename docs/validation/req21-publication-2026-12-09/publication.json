@@ -1,0 +1,14 @@
+{
+  "commit": "26e482f194dee3277482036f24587b39eeff9459",
+  "parent": "367b774e6ba2124da3f7344a12358171c07590ec",
+  "publishedBranch": "main",
+  "onlyChangedFile": "tests/testP1DenoiseSubspace.m",
+  "publishedContentReadbackMatched": true,
+  "focused": {"total": 27, "passed": 19, "failed": 8, "incomplete": 0},
+  "full": {"total": 204, "passed": 196, "failed": 8, "incomplete": 0},
+  "all192ExistingTestsPassed": true,
+  "workflowRun": "https://github.com/ingemarhelander/kalmanrates/actions/runs/48329415990",
+  "workflowStatus": "completed",
+  "workflowConclusion": "success",
+  "newDiagnosticTestIncludedInPortableCI": false
+}
