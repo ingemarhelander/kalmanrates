@@ -106,24 +106,33 @@ function d_prime = denoise(x, f, g, B, evalHist, noisy_size, K, mu, varInd, xLbd
     end
     d_prime = d_prime / norm(d_prime);
 
-    % Ascent direction: if the cosine of the angle between d_prime and g is
-    % below minCos, rotate d_prime towards g in the plane spanned by d_prime
-    % and g, just far enough that the cosine is exactly minCos. The result
-    % is the first such direction on the convex combinations from d_prime
-    % to g/||g||, normalized.
+    % Correct ascent inside span(B). minCos still refers to the angle with
+    % the full gradient; if that angle is unattainable, use the strongest
+    % available ascent direction in the subspace.
     minCos = 1e-7;
     if isfield(config, 'denoise_min_cos_angle')
         minCos = config.denoise_min_cos_angle;
     end
     if any(g)
-        gHat = g / norm(g);
-        if gHat' * d_prime < minCos
-            p = d_prime - (gHat' * d_prime) * gHat;   % part of d_prime orthogonal to g
-            if norm(p) > 0
-                d_prime = minCos * gHat + sqrt(1 - minCos^2) * p / norm(p);
-            else
-                d_prime = gHat;                       % d_prime = -gHat: no plane, use g
+        gNorm = norm(g);
+        if (g' * d_prime) / gNorm < minCos
+            gReduced = B' * g;
+            projectedNorm = norm(gReduced);
+            if projectedNorm <= eps * gNorm
+                % No reliable ascent component exists inside the subspace.
+                d_prime = zeros(size(x));
+                return;
             end
+            gHat = gReduced / projectedNorm;
+            targetCos = min(1, minCos * (gNorm / projectedNorm));
+            dReduced = B' * d_prime;
+            p = dReduced - (gHat' * dReduced) * gHat;
+            if norm(p) > 8 * eps
+                dReduced = targetCos * gHat + sqrt(1 - targetCos^2) * p / norm(p);
+            else
+                dReduced = gHat;   % opposite directions: use projected g
+            end
+            d_prime = B * dReduced;
         end
     end
 
