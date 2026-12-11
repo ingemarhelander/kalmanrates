@@ -312,6 +312,9 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             d_prime = [];
 
             if size(D, 2) >= noisy_size
+                if numel(evalHist) > noisy_size
+                    evalHist = evalHist(end-noisy_size+1:end);
+                end
                 d_prime = denoise(x, f, g, B, evalHist, noisy_size, ...
                     K, mu, varInd, xLbd, config, weights);
             end
