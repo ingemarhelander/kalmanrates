@@ -12,8 +12,19 @@
 
 run(fullfile(fileparts(mfilename('fullpath')), '..', 'setupPaths.m'));
 
-buildPeriods = experimentPeriods(readConfig( ...
-    fullfile(fileparts(mfilename('fullpath')), 'kalmanOptimizeMain.config')));
+buildConfig = readConfig(fullfile(fileparts(mfilename('fullpath')), 'kalmanOptimizeMain.config'));
+% The app supplies its selected periods without rewriting the config file.
+if exist('kalmanBuildModelConfigOverride', 'var')
+  if ~isstruct(kalmanBuildModelConfigOverride) || ~isscalar(kalmanBuildModelConfigOverride)
+    error('kalmanrates:InvalidBuildConfigOverride', ...
+          'kalmanBuildModelConfigOverride must be a scalar struct.');
+  end
+  buildFields = fieldnames(kalmanBuildModelConfigOverride);
+  for buildIdx = 1:numel(buildFields)
+    buildConfig.(buildFields{buildIdx}) = kalmanBuildModelConfigOverride.(buildFields{buildIdx});
+  end
+end
+buildPeriods = experimentPeriods(buildConfig);
 if ~buildPeriods.hasInsample
   error('kalmanrates:InvalidPeriods', ...
         'Set insample_start and insample_end in kalmanOptimizeMain.config to build a model.');
