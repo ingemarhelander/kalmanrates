@@ -210,11 +210,53 @@ end
 
         % Visa status innan den tidskrävande optimeringen startar.
         runButton.Enable = 'off';
-        statusLabel.Text = 'Optimeringen körs. Se Command Window för utskrifter.';
-        drawnow;
+        restoreButton = onCleanup(@() enableRunButton(runButton)); %#ok<NASGU>
 
         try
-            runKalmanMainFromApp(scriptDir, override);
+            % Capture one effective configuration for both build and run.
+            % Blank fields retain the values currently in the config file.
+            runConfig = readConfig(configPath);
+            names = fieldnames(override);
+            for k = 1:numel(names)
+                runConfig.(names{k}) = override.(names{k});
+            end
+            periods = experimentPeriods(runConfig);
+            if periods.hasInsample && ...
+                    ~isfile(fullfile(appProjectRoot, 'data', periods.modelFile))
+                if strcmpi(periods.startPoint, 'resume')
+                    error('kalmanrates:MissingResumeModel', ...
+                        ['För resume behövs den ursprungliga modellen för valda perioder. ' ...
+                         'Återställ modellen eller välj en annan startpunkt för att bygga en ny.']);
+                end
+                periodText = sprintf('In-sample: %s till %s.', ...
+                    datestr(periods.insampleStart, 'yyyy-mm-dd'), ...
+                    datestr(periods.insampleEnd, 'yyyy-mm-dd'));
+                if ~isempty(periods.outOfSampleStart)
+                    endText = 'sista tillgängliga dagen';
+                    if ~isempty(periods.outOfSampleEnd)
+                        endText = datestr(periods.outOfSampleEnd, 'yyyy-mm-dd');
+                    end
+                    periodText = sprintf('%s\nOut-of-sample: %s till %s.', ...
+                        periodText, datestr(periods.outOfSampleStart, 'yyyy-mm-dd'), endText);
+                end
+                message = sprintf([ ...
+                    'Det saknas en modell för valda perioder.\n\n%s\n\n' ...
+                    'Vill du bygga modellen och sedan köra optimeringen? Bygget kan ta en stund.'], ...
+                    periodText);
+                choice = uiconfirm(fig, message, 'Ny modell behövs', ...
+                    'Options', {'Bygg modell och kör', 'Avbryt'}, ...
+                    'DefaultOption', 2, 'CancelOption', 2);
+                if ~strcmp(choice, 'Bygg modell och kör')
+                    statusLabel.Text = 'Körningen avbröts. Ingen modell byggdes.';
+                    return;
+                end
+                statusLabel.Text = 'Bygger modell för valda perioder. Se Command Window för utskrifter.';
+                drawnow;
+                buildKalmanModelFromApp(scriptDir, runConfig);
+            end
+            statusLabel.Text = 'Optimeringen körs. Se Command Window för utskrifter.';
+            drawnow;
+            runKalmanMainFromApp(scriptDir, runConfig);
             displayResults();
             statusLabel.Text = 'Körningen är klar. Resultat visas under fliken Resultat.';
         catch ME
@@ -222,7 +264,6 @@ end
             uialert(fig, ME.message, 'Fel vid optimering');
         end
 
-        runButton.Enable = 'on';
     end
 
     function displayResults()
@@ -313,6 +354,18 @@ function runKalmanMainFromApp(scriptDir, override)
 % Kör huvudskriptet i en egen funktion så det kan skapa sina variabler.
 kalmanOptimizeMainConfigOverride = override; %#ok<NASGU>
 run(fullfile(scriptDir, 'kalmanOptimizeMain.m'));
+end
+
+function buildKalmanModelFromApp(scriptDir, override)
+% Build in a separate workspace, using the same snapshot as the optimizer.
+kalmanBuildModelConfigOverride = override; %#ok<NASGU>
+run(fullfile(scriptDir, 'buildKalmanModel.m'));
+end
+
+function enableRunButton(button)
+if isvalid(button)
+    button.Enable = 'on';
+end
 end
 
 function setupKalmanAppPaths(projectRootPath)
