@@ -211,6 +211,7 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
     B = [];           % Last noisy_size search directions (one per column)
     evalHist = {};
     degreeLog = init_degree_log(config, periods, runIndex);
+    searchLog = init_search_log(config, periods, runIndex);
     iter = 1;
     stalls = 0;
 
@@ -267,8 +268,11 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
         % Steepest descent if requested in the config; otherwise CG and denoising.
         if strcmpi(config.searchDirection, 'SD')
             d = find_sd_direction(x, g, xLbd, strcmpi(config.lineSearch, 'polynomial'));
+            lsTimer = tic;
             [alpha, xNew, fNew, gNew, evals] = ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
+            searchLog = store_search_log(searchLog, evals, iter, 'SD', ...
+                x, f, g, d, alpha, fNew, toc(lsTimer));
             alphaCompare = alpha;
             degreeLog = store_degree_log(degreeLog, evals, iter, false);
             history.stepSizes(end + 1, 1) = alpha;
@@ -283,14 +287,19 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
             %Make sure the last n search direction is stored as a base B and run noisy optimization
             [D, B] = store_direction( ...
                 D, d, noisy_size, config.keepAllDirections);
+            lsTimer = tic;
             if size(D, 2) < noisy_size
                 [alpha, xNew, fNew, gNew, evals] = ...
                 lineSearchFcn(x, f, g, d, K, mu, varInd, 0);
                 alphaCompare = alpha;
+                searchKind = 'CG';
             else
-                [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d, K, mu, varInd, 1); 
+                [alpha, xNew, fNew, gNew, evals] = lineSearchFcn(x, f, g, d, K, mu, varInd, 1);
                 alphaCompare = alpha;
+                searchKind = 'CG-simple';
             end
+            searchLog = store_search_log(searchLog, evals, iter, searchKind, ...
+                x, f, g, d, alpha, fNew, toc(lsTimer));
 
             % Utökningen mot polen görs i line_search_main (ext_-raderna i
             % config), utom i den enkla sökningen (isSimple = 1). När D är
@@ -362,8 +371,11 @@ function result = run_single_start(x0, K, mu, varInd, xLbd, noisy_size, ...
                     fprintf(['Denoising produced no feasible direction; ' ...
                              'skipping its line search.\n']);
                 else
+                    lsTimer = tic;
                     [alpha, xNew, fNew, gNew, evals] = ...
                         lineSearchFcn(x, f, g, d_prime, K, mu, varInd, 0);
+                    searchLog = store_search_log(searchLog, evals, iter, 'denoise', ...
+                        x, f, g, d_prime, alpha, fNew, toc(lsTimer));
                     if plotLive, plot_iteration(history, evals, fNew, gNew, alpha, 'denoise'); end
                     degreeLog = store_degree_log(degreeLog, evals, iter, true);
                     print_iteration(iter, alpha, f, fNew, g, gNew, evals);
@@ -452,7 +464,8 @@ function lineSearchFcn = select_line_search(config, K)
     lsOpts = struct();
     keys = fieldnames(config);
     for i = 1:numel(keys)
-        if startsWith(keys{i}, 'ls_')
+        % ls_saveSearches styr loggen i kalmanOptimizeMain, inte sökningen
+        if startsWith(keys{i}, 'ls_') && ~strcmp(keys{i}, 'ls_saveSearches')
             lsOpts.(keys{i}(4:end)) = config.(keys{i});
         end
     end
@@ -568,6 +581,79 @@ function degreeLog = store_degree_log(degreeLog, evals, iter, isDenoise)
     end
     degreeLog.searches(end+1) = struct('iter', iter, 'denoise', isDenoise, 'fits', {evals.fits});
     save(degreeLog.file, '-struct', 'degreeLog');
+end
+
+function searchLog = init_search_log(config, periods, runIndex)
+% Tom logg över linjesökningarna. Med ls_saveSearches 1 får den ett
+% filnamn i data/, lineSearchLog_<tid>_run<nn>.mat, och sparas efter varje
+% linjesökning. Används av plotLineSearchResults.m.
+    searchLog.file = '';
+    searchLog.modelFile = periods.modelFile;
+    searchLog.lineSearch = 'polynomial';
+    if isfield(config, 'lineSearch')
+        searchLog.lineSearch = char(config.lineSearch);
+    end
+    searchLog.searchDirection = char(config.searchDirection);
+    searchLog.runIndex = runIndex;
+    searchLog.searches = struct([]);
+    if isfield(config, 'ls_saveSearches') && config.ls_saveSearches
+        searchLog.file = dataPath(sprintf('lineSearchLog_%s_%s_run%02d.mat', ...
+            datestr(now, 'yyyy-mm-dd_HHMMSS'), lower(searchLog.lineSearch), runIndex));
+        fprintf('Line search log: %s\n', searchLog.file);
+    end
+end
+
+function searchLog = store_search_log(searchLog, evals, iter, kind, x, f, g, d, ...
+        alpha, fNew, seconds)
+% Lägger till en linjesökning i loggen och sparar filen. kind: SD, CG,
+% CG-simple (punkterna går bara till denoise, steget tas inte) eller
+% denoise. Steglängderna räknas ur X för backtracking och derivative,
+% som inte returnerar evals.A.
+    if isempty(searchLog.file)
+        return
+    end
+    if isfield(evals, 'A')
+        A = evals.A(:)';
+    else
+        A = (d' * (evals.X - x)) / (d' * d);
+    end
+    s.iter = iter;
+    s.kind = kind;
+    s.f0 = f;
+    s.S0 = g' * d;
+    s.normD = norm(d);
+    s.A = A;                          % steglängd per giltig punkt, 0 först
+    s.F = evals.F(:)';                % funktionsvärden
+    s.S = (evals.G' * d)';            % lutningar dF/dalpha
+    s.alpha = alpha;                  % vald steglängd
+    s.fNew = fNew;
+    s.seconds = seconds;
+    s.nEvals = numel(A) - 1;          % giltiga kalmanObj-körningar
+    s.nBase = s.nEvals;               % före utökningen mot polen
+    if isfield(evals, 'base')
+        s.nBase = numel(evals.base.A) - 1;
+    end
+    s.Q = NaN(size(A));
+    if isfield(evals, 'Q') && numel(evals.Q) <= numel(A)
+        s.Q(1:numel(evals.Q)) = evals.Q(:)';
+    end
+    s.reason = '';
+    if isfield(evals, 'reason'), s.reason = evals.reason; end
+    s.extensionReason = '';
+    if isfield(evals, 'extensionReason'), s.extensionReason = evals.extensionReason; end
+    s.fit = [];  s.fitInfo = [];  s.fitAlphaMax = NaN;  s.qFits = [];
+    if isfield(evals, 'fit') && ~isempty(evals.fit)
+        s.fit = evals.fit{end};
+        s.fitInfo = evals.fitInfo{end};
+        s.fitAlphaMax = evals.fitAlphaMax{end};
+        s.qFits = cellfun(@(c) numel(c.y) - 1, evals.fit);   % grad i varje anpassning
+    end
+    if isempty(searchLog.searches)
+        searchLog.searches = s;
+    else
+        searchLog.searches(end+1) = s;
+    end
+    save(searchLog.file, '-struct', 'searchLog');
 end
 
 function evalHist = store_evals(evalHist, evals, noisy_size)
