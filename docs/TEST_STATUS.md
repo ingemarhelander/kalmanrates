@@ -1,6 +1,8 @@
 # TATA85 – teststatus och verifieringsplan
 
-**Testansvarig:** Isak Ekbom. **Uppdaterad:** 2026-12-10.
+**Testansvarig:** Isak Ekbom. **Uppdaterad:** 2026-12-14.
+
+**Dokumentsammanställning 2026-12-14:** statusunderlaget från main den 10 december har bevarats och kompletterats med historiska lokala Newton-/gradientresultat från 7 december. Ingen ny testkörning eller omprövning av kravstatus har gjorts.
 
 **Bedömningsbas för publiceringspaketet:** senaste main `c8d87131f51d49f2a9d7b332930916c3a86b87df` med nio nya P1-testklasser, två fixtures och `checkP1Acceptance.m`. Den samlade publiceringskontrollen beskrivs längst ned. Äldre resultat längre ned anger sin egen historiska bas; de har inte flyttats mellan versioner utan omkörning. Produktionskod, CI-lista och Idas befintliga tester är oförändrade av detta paket.
 
@@ -80,6 +82,23 @@ assertSuccess(results);
 Workflow `.github/workflows/matlab-tests.yml` använder en explicit portabel fillista och är oförändrad i detta publiceringspaket. De nya P1-klasserna och det redan publicerade delrumstestet ingår inte i ordinarie CI-urval; kör `checkP1Acceptance` för hela paketet, inklusive de kända röda diagnostiska testerna. AD-MEX-testet ingår i hela lokala `tests/` och kräver en lokalt byggd test-MEX. Senast verifierad main-CI före paketpubliceringen är [success på c8d8713](https://github.com/ingemarhelander/kalmanrates/actions/runs/48563330592); det betyder inte att alla P1-tester passerar.
 
 Actions historiska licensfel **-1.2** reproducerades inte. De kända röda fallen är numeriska delrums-/modellassertions, inga uppstarts-/licensfel. Köraren återställer Windows PowerShells modulsökväg temporärt för `Get-FileHash`; ingen produktionskod ändras. Verkliga PCT-processworkers har inte verifierats.
+
+## Historiska lokala Newton- och gradientförsök, 2026-12-07
+
+Dessa resultat kompletterar den senare P1-verifieringen ovan och gäller kodversion `9b09d820ded0510fd4917c571038e69b2eca72f0`, inte en ny körning på aktuell main. De ändrar inga kravstatusar och räknas inte in i publiceringskontrollens 297 testfall. Rapporter och mätunderlag bevaras lokalt och ingår inte i denna dokumentationsuppdatering; senare CG-/denoise-/OOS-verifiering redovisas i detta statusdokument.
+
+Åtta SD-körningar med verklig data och lokal MEX genomfördes: 20 respektive 50 datum, grid/Newton, tio iterationer och två upprepningar per kombination. Samma startpunkt och inställningar användes inom varje jämförelse, utan denoising.
+
+| Antal datum | Bästa värde, grid / Newton | Målfunktionsanrop, grid / Newton | Slutsats |
+|---|---|---|---|
+| 20 | 4714.046201 / 4714.046201 | 175 / 169 | Samma bästa värde, 3.43 procent färre anrop med Newton. |
+| 50 | 11669.019705 / 11669.339033 | 176 / 172 | Marginellt högre bästa värde, 2.27 procent färre anrop med Newton. |
+
+Bästa värden och anropsantal var identiska mellan upprepningarna. Ny MEX-utvärdering av alla åtta sparade optimum gav exakt samma värde och gradient som lagrats. Alla stannade vid iterationsgränsen; konvergens är inte visad. PCA/modellinitialisering återanvändes från bredare historik och OOS testades inte i just detta försök. Newtonrapport, inställningar och mätunderlag bevaras lokalt och ingår inte i repot.
+
+En separat kontroll av samma försöks fyra start-/slutpunkter gav stabil överensstämmelse mellan MEX-gradient och finita differenser i 117 riktade koordinat-/riktningsprov, med felmått och tolerans 1e-4 enligt rapporten. Två steglängdskänsliga fall följdes upp med tätare steg och oförändrad tolerans. Detta är stickprov, inte full verifiering av alla gradientkomponenter eller AD/MEX-regressionen.
+
+Variansparametrarna dominerade den råa gradienten, medan thetaF nästan inte ändrades under tio iterationer. Små kontrollerade thetaF-perturbationer förbättrade målfunktionen vid båda slutpunkterna. Punkterna var alltså inte stationära. Ingen Rosenbrock-liknande krökning undersöktes och ingen produktionskod eller optimeringsinställning ändrades. Gradientrapport, metod och mätunderlag bevaras lokalt och ingår inte i repot. Resultaten motiverar ett separat försök med konsekvent parameterskalning; någon effekt av en sådan ändring verifierades inte här.
 
 ## Verifieringslogg
 

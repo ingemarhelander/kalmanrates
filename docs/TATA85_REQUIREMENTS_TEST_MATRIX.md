@@ -1,10 +1,12 @@
 # TATA85 – systematisk krav- och testtäckningsanalys
 
-**Uppdaterad:** 2026-12-10. **Bedömningsbas:** `7290f82ecf150383dbb72c0ba941b7c1381d56ff`, med övriga okommitterade tester på `test/p1-acceptance-2026-12-09`. Delrumstestet har senare verifierats på `367b774` efter PR #121 och publicerats separat i `26e482f`. Ingen produktionskod har ändrats av oss.
+**Uppdaterad:** 2026-12-14. **Bedömningsbas:** `7290f82ecf150383dbb72c0ba941b7c1381d56ff`, med övriga okommitterade tester på `test/p1-acceptance-2026-12-09`. Delrumstestet har senare verifierats på `367b774` efter PR #121 och publicerats separat i `26e482f`. Ingen produktionskod har ändrats av oss.
 
 **Kravunderlag:** användarens `TATA85 (1).pdf`, v1.1, versionshistorik 2026-11-13, export 2026-12-09. SHA-256 `BC2D966941C037295F579BF9DAA4D765C340E63DA2C1D9C5EE19BB73B7D8D3C2`. Originaltexten är nu läst, inklusive visuellt kontrollerade överstrykningar. Krav 24 avser lokalt maximum enligt användarens förtydligande; tidigare globala maximumtester var felaktiga som acceptanskriterium och är korrigerade.
 
 Denna fil och [TEST_STATUS.md](TEST_STATUS.md) är de löpande statusdokumenten. Tidigare fristående QA-rapporter behålls som historik och uppdateras inte. Användaren har nu godkänt publicering av statusdokumenten och det avgränsade P1-testpaketet ovanpå main `c8d8713`; se publiceringskontrollen längst ned. Experiment, äldre rapportutkast och CI-utökningen ingår inte. Den andra worktreens lokala dokument- och kodändringar är bevarade.
+
+**Dokumentsammanställning 2026-12-14:** statusunderlaget från main den 10 december har bevarats och kompletterats med historiska lokala Newton-/gradientresultat från 7 december. Ingen ny testkörning eller omprövning av kravstatus har gjorts.
 
 ## Resultat och tolkning
 
@@ -22,6 +24,14 @@ Denna fil och [TEST_STATUS.md](TEST_STATUS.md) är de löpande statusdokumenten.
 4. Ascent-korrigeringen i `denoise.m` använder hela gradienten och kan lämna span(B). De äldre vinkeltesten använder hela rummet och fångar därför inte detta. Kontroll med korrigering avstängd visar residual 0; med default minCos blir den 0.5262653. En giltig ascentriktning inom B finns i samma testfall.
 5. Commit `9ad18b0` beskriver avsiktlig vridning mot hela g. [#53:s kommentar](https://github.com/ingemarhelander/kalmanrates/issues/53#issuecomment-7193160230) säger att ascent-/linjesökningsfrågan lösts efter handledarmöte, men dokumenterar inget uttryckligt undantag från krav 21:s delrum. Fyndet är därför en reproducerad krav/design-avvikelse att stämma av, inte ett påstående att all ascent-korrigering är oavsiktlig.
 6. Explicit ekvationsfacit för målfunktionens stationaritet finns nu, 14/14 passerar; 19–20 är tekniskt godkända. Motiverat w, fullständigt f/g-brusmått, prefilter och leverans-/administrativa bevis återstår. PCT-workers är inte testade. Actions historiska licensfel -1.2 är inte orsaken till dagens åtta numeriska assertions.
+
+## Historiska kompletterande belägg, 2026-12-07
+
+Den lokala Newtonjämförelsen omfattar åtta SD-körningar med verklig data och MEX på kodversion `9b09d82`: 20/50 datum, tio iterationer, grid/Newton och två upprepningar. Newton använde 3.43 respektive 2.27 procent färre målfunktionsanrop. Bästa värdet var identiskt på 20 datum och marginellt högre på 50 datum; alla åtta sparade optimum gav exakt samma f/g vid återutvärdering. Ingen konvergens visades och befintlig PCA/modellinitialisering återanvändes från bredare historik. Försöket ger kompletterande belägg för 12, 24 och delar av 34/44/46.
+
+Den lokala gradientkontrollen omfattar 117 riktade koordinat-/riktningsprov på fyra start-/slutpunkter från samma försök. MEX-gradienten stämde med finita differenser efter steglängdsuppföljning av två känsliga fall, med oförändrad tolerans 1e-4. Variansparametrarna dominerade den råa sökriktningen och thetaF nästan stod still trots verifierade förbättringsriktningar. Detta ger partiellt gradientbelägg och motiverar ett skalningsförsök; hela AD/MEX-regressionen, alla gradientkomponenter och konvergens är inte verifierade av stickproven.
+
+Dessa äldre försök kompletterar den senare P1-bedömningen och ändrar inga kravstatusar. De är inte nya tester på aktuell main och ingår inte i publiceringskontrollens 297 fall. Rapporter och mätunderlag bevaras lokalt och ingår inte i denna dokumentationsuppdatering; senare CG-/denoise-/OOS-verifiering framgår av matrisen och TEST_STATUS.md.
 
 ## Fullständig kravmatris
 
