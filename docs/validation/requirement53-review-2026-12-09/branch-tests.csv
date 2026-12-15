@@ -1,0 +1,8 @@
+Name,Passed,Failed,Incomplete,Duration,Details
+testPrefilterBranchReview/baselineMainResumesFromLastPoint,1,0,0,4.4094052,
+testPrefilterBranchReview/branchStillAcceptsConfigWithoutPrefilterOption,0,1,1,0.7786472,
+testPrefilterBranchReview/branchDisabledInitControlRuns,1,0,0,0.873395,
+testPrefilterBranchReview/branchSelectsPrefilteredModelWhenEnabled,1,0,0,0.8204823,
+testPrefilterBranchReview/branchResumeMustContinueFromSavedLastPoint,0,1,0,2.1921874,
+testPrefilterBranchReview/coreRunsBothPassesReconstructsAndRestoresModel,1,0,0,0.1836346,
+testPrefilterBranchReview/coreRestoresOriginalModelOnSecondPassError,1,0,0,0.1911584,

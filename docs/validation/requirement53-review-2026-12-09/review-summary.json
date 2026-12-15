@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-09",
+  "main": "26e482f194dee3277482036f24587b39eeff9459",
+  "requirement": "53 v1.1: Implementation of pre-filtration using Kalman, priority 1",
+  "requirement_does_not_state": "A better likelihood after filtering or a specific noise reduction factor",
+  "branches": [
+    {
+      "ref": "origin/53-pre-filtration",
+      "sha": "8da50488453d06acc37fc805605f32ff01cb7b16",
+      "tip_is_ancestor_of_main": true,
+      "relevant_files": []
+    },
+    {
+      "ref": "origin/68-pre-filtration-with-kalman",
+      "sha": "cfa30f8992f77d8faf2577a7d9ce80c6c24ac4a9",
+      "tip_is_ancestor_of_main": false,
+      "relevant_files": [
+        "model/flagQuotes.m",
+        "model/innovationsLOO.m",
+        "model/removeQuotes.m",
+        "scripts/cleanMarketData.m",
+        "tests/testInnovationsLOO.m",
+        "tests/testPrefilter.m"
+      ]
+    },
+    {
+      "ref": "origin/pre-filtration-again",
+      "sha": "a0af2a6ecdcfa005ddf8115a055f6e4e63fc4d77",
+      "tip_is_ancestor_of_main": false,
+      "relevant_files": [
+        "model/kalmanPrefilterPca.m"
+      ]
+    }
+  ],
+  "issue68": {
+    "url": "https://github.com/ingemarhelander/kalmanrates/issues/68",
+    "state": "open",
+    "comments": 0
+  },
+  "latest_implementation": "origin/pre-filtration-again:model/kalmanPrefilterPca.m with build/model-selection integration",
+  "older_tests": "testPrefilter.m and testInnovationsLOO.m on origin/68-pre-filtration-with-kalman test quote flag/removal and LOO innovations, not the later PCA-reconstruction implementation",
+  "new_MATLAB_execution": false,
+  "assessment": "Not approved on current main: the implemented paths are not present there; no current version-matched execution evidence for the later helper has been verified in this review. Branch implementation is not declared broken."
+}

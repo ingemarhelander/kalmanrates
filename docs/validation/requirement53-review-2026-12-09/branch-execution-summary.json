@@ -1,0 +1,28 @@
+{
+  "branch": "pre-filtration-again",
+  "commit": "a0af2a6ecdcfa005ddf8115a055f6e4e63fc4d77",
+  "qa_baseline_commit": "7290f82ecf150383dbb72c0ba941b7c1381d56ff",
+  "main_at_review": "26e482f194dee3277482036f24587b39eeff9459",
+  "cases": 7,
+  "passed": 5,
+  "failed": 2,
+  "incomplete": 1,
+  "incomplete_overlaps_failed": true,
+  "confirmed_failures": [
+    "Missing pre_filtration config leaves preFiltration undefined at optimizer line 50",
+    "start_point resume is silently ignored: same initial trajectory, final 1.4 instead of 2.4; path remains 2 points instead of extending"
+  ],
+  "positive_controls": [
+    "QA baseline resume extends correctly",
+    "Branch disabled-prefilter init runs",
+    "Branch enabled-prefilter loads the suffixed model",
+    "Two-pass lifecycle/reconstruction with controlled states; restores z and EfInt",
+    "Second-pass error propagates and restores z and EfInt"
+  ],
+  "scope": "Exact branch optimizer entry script in existing synthetic OptimizerSandbox; exact branch prefilter helper with controlled handle-model/pricing fixture. No full-market Kalman/PCA execution or full-branch regression suite.",
+  "noise_scale": "Variance /100 -> standard deviation /10; builder comment says sigma/100. Clarification needed; not declared a standalone requirement-53 violation.",
+  "initial_test_correction": "xInit preserves original start by design; initial false expectation corrected to saved final point and append-only history. Initial CSV/log preserved. No production fix or weakened resume requirement.",
+  "production_files_changed": false,
+  "process_exit": 1,
+  "license_error": false
+}

@@ -1,0 +1,58 @@
+{
+  "pr": 119,
+  "head": "3307c1ce53a7beaf41f3208928dce633033cce5f",
+  "counts": {
+    "ui": {
+      "total": 7,
+      "passed": 5,
+      "failed": 2,
+      "incomplete": 1,
+      "failed_names": [
+        "testPr119UiReview/supportedResumeConfigMustNotPreventAppOpening",
+        "testPr119UiReview/blankDatesFollowTheDisplayedConfigDefaultInstruction"
+      ]
+    },
+    "pr_tests": {
+      "total": 191,
+      "passed": 191,
+      "failed": 0,
+      "incomplete": 0,
+      "failed_names": []
+    },
+    "ai_tests": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "incomplete": 0,
+      "failed_names": []
+    }
+  },
+  "requirement_2": "Ej verifierat",
+  "production_changes": false,
+  "published": false,
+  "test_class_sha256": "49e30fbbf894474fce8a63b11121c871ebb2792e653d170e713f4402b78f7dca",
+  "limitations": [
+    "Synthetic objective for UI callback integration; no new real-market optimization",
+    "PR head tested in isolation, not a merge with latest main",
+    "Blank-date test captures actual UI override then uses actual experimentPeriods; optimizer is replaced only for this one disposable-sandbox observation"
+  ],
+  "findings": [
+    {
+      "file": "scripts/kalmanOptimizeApp.m",
+      "lines": [
+        93,
+        94
+      ],
+      "reproduction": "Set valid config start_point resume; opening UI raises MATLAB:ui:DropDown:unknownInput because resume is not in Items."
+    },
+    {
+      "file": "scripts/kalmanOptimizeApp.m",
+      "lines": [
+        86,
+        191,
+        194
+      ],
+      "reproduction": "Configure nonempty IS/OOS dates; clear all four date fields; callback overrides config dates with empty strings, contrary to displayed instruction."
+    }
+  ]
+}

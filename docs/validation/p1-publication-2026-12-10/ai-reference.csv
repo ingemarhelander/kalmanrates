@@ -1,0 +1,5 @@
+Name,Passed,Failed,Incomplete,Duration,Details
+testFindSearchDirectionOrthogonal/initialDirectionIsNormalizedGradient,1,0,0,0.0828001,
+testFindSearchDirectionOrthogonal/directionIsOrthogonalToDependentNonorthogonalHistory,1,0,0,0.0199652,
+testFindSearchDirectionOrthogonal/directionRespectsLowerBounds,1,0,0,0.0067151,
+testFindSearchDirectionOrthogonal/gradientInHistorySpanUsesGradientAndClearsHistory,1,0,0,0.0493403,

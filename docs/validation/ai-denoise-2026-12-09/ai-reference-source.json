@@ -1,0 +1,8 @@
+{
+  "commit": "27524f365c84f8e0243a7b10f436d5b208b054b0",
+  "source_path": "AI_Implementations/denoise_robust.m",
+  "test_fixture": "tests/fixtures/ai/denoise_robust.m",
+  "sha256": "15a796ebb93d3c7b38b876c1958ac8653b2f736a98acbdc0adbb19d7f6262bfc",
+  "original_tests_sha256": "500420e8c004b91c926af0c1445852490cbb736c9aa52ff0534927d86fec42f9",
+  "provenance": "Alva commit message explicitly identifies AI Huber regression; code copied byte-for-byte; no production replacement"
+}

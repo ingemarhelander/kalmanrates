@@ -1,0 +1,23 @@
+{
+  "main": "26e482f194dee3277482036f24587b39eeff9459",
+  "weights": {
+    "w_xi": 1,
+    "wbar_xi": 1,
+    "measurement_penalties": 1,
+    "distance_scale": 1
+  },
+  "sweep_performed": false,
+  "cases": 4,
+  "analytical_reduced_coefficient": "a/(1+a), a=w_xi*distanceWeight; gradient analogous",
+  "max_reduced_oracle_difference": 1.67460448042298e-15,
+  "test_files_unchanged": true,
+  "analysis_script_sha256": "8493f48ef196a4a8aacbf89b854b22b27a1fb6eabf0d6dcf6800278596942da9",
+  "limitations": [
+    "Cost shares are not parameter influence shares",
+    "Influence RMS values may cancel and must not be added as percentages",
+    "No selected or optimal weights inferred",
+    "No original tests or assertions changed; existing 12 failed assertions remain the last full-suite result"
+  ],
+  "new_full_suite": false,
+  "new_MATLAB_analysis": "4 default-weight cases; exact LS decomposition checked"
+}

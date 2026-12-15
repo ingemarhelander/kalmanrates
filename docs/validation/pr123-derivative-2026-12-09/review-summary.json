@@ -1,0 +1,80 @@
+{
+  "pr": 123,
+  "head": "fcebdef40383d3dd9dc1755f5d163a57bff8dbe5",
+  "latest_main": "26e482f194dee3277482036f24587b39eeff9459",
+  "merge_base": "367b774e6ba2124da3f7344a12358171c07590ec",
+  "source_sha256": {
+    ".github/workflows/matlab-tests.yml": "51a0ba9d302e2961602c96bbdde299014d45df723c1d4b16b760c81dac3ad9cc",
+    "scripts/kalmanOptimizeMain.config": "45b57bbad13a5be824d2790fda9be379ba8081464a62adf80845a857eadc6f81",
+    "scripts/kalmanOptimizeMain.m": "00290d0c4dafefc04bafc2b9c6f397173ccbcd5fdf8e0a98a8630a71805bf1ac",
+    "scripts/line_search/line_search_derivative.m": "14a96a44b0886f3f37ee9d334812cec49484bc71d2fc827f06d6e265450dad62",
+    "tests/testLineSearchDerivative.m": "c7a02d1a1f3f3b47acc4a9f5d4f585ebcc6c4cf1c25be275a50927a6746a957b"
+  },
+  "source_matches_git_ignoring_crlf": true,
+  "counts": {
+    "pr_tests": {
+      "total": 198,
+      "passed": 198,
+      "failed": 0,
+      "incomplete": 0,
+      "failed_names": []
+    },
+    "ai_tests": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "incomplete": 0,
+      "failed_names": []
+    },
+    "review_tests": {
+      "total": 7,
+      "passed": 5,
+      "failed": 2,
+      "incomplete": 0,
+      "failed_names": [
+        "testPr123DerivativeReview/derivativeMustRejectNanWithFiniteGradient",
+        "testPr123DerivativeReview/optimizerMustNotAdvanceToNanObjective"
+      ]
+    }
+  },
+  "github_actions": {
+    "run_id": 48361913572,
+    "conclusion": "success",
+    "url": "https://github.com/ingemarhelander/kalmanrates/actions/runs/48361913572"
+  },
+  "finding": {
+    "path": "scripts/line_search/line_search_derivative.m",
+    "line": 27,
+    "description": "NaN objective with finite positive directional derivative is accepted; direct search and real optimizer reproduced with synthetic invalid-domain callback.",
+    "input": {
+      "x": 0.4,
+      "f": 0.4,
+      "g": 1,
+      "d": 1,
+      "valid_domain": "x(1) <= 0.95",
+      "valid_objective": "f=x(1), g=[1;0;...]"
+    },
+    "derivative_result": {
+      "alpha": 1,
+      "x": 1.4,
+      "f": "NaN",
+      "g": 1
+    },
+    "backtracking_result": {
+      "alpha": 0.5,
+      "x": 0.9,
+      "f": 0.9,
+      "g": 1
+    },
+    "optimizer_effect": "NaN in accepted history; best x remains 0.4 rather than progressing to 0.9"
+  },
+  "limitations": [
+    "Synthetic invalid-domain objective, not reproduced on actual market MEX.",
+    "Positive derivative alone is intentional and does not guarantee local maximum or increase for general multimodal objective.",
+    "Existing baseline cap returns last point even if still invalid; inherited behavior is not a new regression.",
+    "PR head omits later main diagnostic test26e482f; actual PR diff does not delete it.",
+    "No claim that derivative is better than polynomial without an empirical comparison."
+  ],
+  "production_worktrees_changed": false,
+  "published": false
+}

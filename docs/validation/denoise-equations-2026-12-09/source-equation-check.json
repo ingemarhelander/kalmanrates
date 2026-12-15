@@ -1,0 +1,60 @@
+{
+  "source_url": "https://drive.google.com/file/d/1KfGo2uJkNViACs463tPT6PFJZbBS1mJ0/view?usp=drivesdk",
+  "source_title": "Forward Rates Futures",
+  "source_author": "Jorgen Blomvall",
+  "source_document_date": "2026-08-19",
+  "source_sha256": "04453744d4ce0230a78b1ac453189d7b85a43f088f2719e16972f617cb177801",
+  "pages_visually_checked": [
+    6,
+    7,
+    8
+  ],
+  "notation_correction": "Weights use superscript xi and bar, not tilde. Prior interpretation was incorrect.",
+  "objective": "Equation 61, constraints 71-72; unit weights; one local model",
+  "model": {
+    "X": [
+      -1,
+      0,
+      1
+    ],
+    "F": [
+      0,
+      1,
+      2
+    ],
+    "G": [
+      1,
+      1,
+      1
+    ],
+    "Q": 0,
+    "q": 1,
+    "c": 1,
+    "center": 0,
+    "noise": 0,
+    "taylor_error": 0,
+    "objective_value": 0
+  },
+  "objective_derivative_function": [
+    0,
+    0,
+    0
+  ],
+  "objective_derivative_gradient": [
+    0,
+    0,
+    0
+  ],
+  "printed_equation_96": [
+    0,
+    2,
+    4
+  ],
+  "printed_equation_97": [
+    2,
+    2,
+    2
+  ],
+  "conclusion": "Printed positive observation terms contradict original residual objective; expected negative signs. Mathematical derivation, not author-confirmed erratum. No production bug established.",
+  "matlab_rerun": false
+}

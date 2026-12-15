@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-09",
+  "study_found": false,
+  "issue94": {
+    "url": "https://github.com/ingemarhelander/kalmanrates/issues/94",
+    "body": "Vikterna w; Distance weight scale; Fixed point vs exact; Check spread; Spread removal method; Noisy size",
+    "comments": 1,
+    "comment_contains_weight_results": false
+  },
+  "sources": [
+    {
+      "title": "Möte med Jörgen 24/11.docx",
+      "url": "https://docs.google.com/document/d/1w96SAEa0OA29Vqe2wq-8Wg_D5C3owfpU/edit",
+      "findings": [
+        "The question about using denoised values in line search is answered no.",
+        "Relative weights and distance weights are discussed; distance weights assigned to Ida."
+      ]
+    },
+    {
+      "title": "3/12 m Jörgen.docx",
+      "url": "https://docs.google.com/document/d/1zwokorjXwpOMoiXN1octPPdc5GvHfgWc/edit",
+      "findings": [
+        "Fitted q at the current Taylor centre is discussed as the gradient used for the search direction."
+      ]
+    },
+    {
+      "title": "7/12 m Jörgen.docx",
+      "url": "https://docs.google.com/document/d/1n84jIBPnD0WBGmYFv_2wgOCIR1EnQ7rj/edit",
+      "findings": [
+        "Weighting and comparison of quadratic and line-search models in the same points are proposed.",
+        "Filtering f and g is listed among P3 tasks."
+      ],
+      "date_caveat": "Filename says 7/12 but body heading says 3 December."
+    }
+  ],
+  "branch_audit": {
+    "remote_refs": 43,
+    "real_remote_branches": 42,
+    "symbolic_alias": "origin -> origin/main",
+    "scope": "Tracked files at fetched remote tips, plus all-history filename search. No ignored/local-only data or deleted remote refs inspected.",
+    "weights_result_table_found": false
+  },
+  "historical_benchmark": {
+    "commit": "9a695ac4286a84f0aba75a559073581cbe9a1fb8",
+    "author": "idabo256",
+    "date": "2026-11-09",
+    "path": "scripts/tests/benchmark_denoise_noise_sweep.m",
+    "removed_in": "29ee19c0fc0d1ed4e1c1120310078a14fd483c73",
+    "date_removed": "2026-11-11",
+    "parameters": [
+      "sample counts",
+      "noise levels"
+    ],
+    "weight_sweep": false,
+    "script_executed": false
+  },
+  "sweep_results": [
+    {
+      "title": ">> kalmanOptimizeSweep('searchDirection', {'default', 'SD'})",
+      "url": "https://docs.google.com/document/d/1T7PwkGvIhRlQbNFRwXe8gDjnsVrWdHTczXf5JM1Zd7o/edit",
+      "is_weight_sweep": false,
+      "has_weight_keys": false,
+      "head": [
+        "﻿>> kalmanOptimizeSweep('searchDirection', {'default', 'SD'})",
+        "Running 2 optimization(s) in single mode.",
+        "",
+        "",
+        "===== searchDirection = default (1 of 2) ====="
+      ]
+    },
+    {
+      "title": "kalmanOptimizeSweep('searchDirection', {'default', 'SD'})",
+      "url": "https://docs.google.com/document/d/1Tdj3VWNwUMhiQc-JeaFEQM9S0y4aMQsvM-_-wnIDOOQ/edit",
+      "is_weight_sweep": false,
+      "has_weight_keys": false,
+      "head": [
+        "﻿kalmanOptimizeSweep('searchDirection', {'default', 'SD'})",
+        "Running 2 optimization(s) in single mode.",
+        "",
+        "",
+        "===== searchDirection = default (1 of 2) ====="
+      ]
+    }
+  ],
+  "images": [
+    {
+      "title": "Denoise_plot2.png",
+      "url": "https://drive.google.com/file/d/1ZoAQXDLFFLWwsV_o8c_JSO_o8JmuWo3c/view",
+      "interpretation": "Direction demo, no comparison of weight pairs"
+    },
+    {
+      "title": "Denoise_plot1.png",
+      "url": "https://drive.google.com/file/d/1OIFqoEtms90WFkBIH1vRUcnKU5AQPQ50/view",
+      "interpretation": "Direction demo, no comparison of weight pairs"
+    }
+  ],
+  "conclusion": "Plans, tools and direction demonstrations found; no attributable completed weight-pair comparison found. This does not establish that Ida has no local results."
+}

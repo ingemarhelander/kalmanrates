@@ -1,0 +1,8 @@
+Name,Passed,Failed,Incomplete,Duration,Details
+testPr123DerivativeReview/backtrackingRejectsNanWithFiniteGradient,1,0,0,0.4150316,
+testPr123DerivativeReview/derivativeMustRejectNanWithFiniteGradient,0,1,0,1.2423891,
+testPr123DerivativeReview/optimizerMustNotAdvanceToNanObjective,0,1,0,2.7513265,
+testPr123DerivativeReview/cgSelectsDerivativeWithoutDenoising,1,0,0,1.8635995,
+testPr123DerivativeReview/denoisedDirectionUsesDerivative(solver=0),1,0,0,2.1443718,
+testPr123DerivativeReview/denoisedDirectionUsesDerivative(solver=1),1,0,0,1.823355,
+testPr123DerivativeReview/positiveDerivativeDoesNotGuaranteeIncreaseOnMultimodalFunction,1,0,0,0.0765064,
