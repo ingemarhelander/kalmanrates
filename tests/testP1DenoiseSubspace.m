@@ -5,7 +5,7 @@ classdef testP1DenoiseSubspace < matlab.unittest.TestCase
     % Does not duplicate Ida's parameter/noise/spread studies.
     properties (TestParameter)
         method = struct('fixedPoint',0,'direct',1);
-        basis = {'xy','xz'};
+        basis = {'xy','xz','tilted'};
         correction = {'default','configured'};
     end
     methods (TestClassSetup)
@@ -23,6 +23,41 @@ classdef testP1DenoiseSubspace < matlab.unittest.TestCase
             t.assertGreaterThan(norm(d),0);
             t.verifyLessThanOrEqual(norm(d-B*(B'*d))/norm(d),1e-12);
             t.verifyGreaterThan(g'*d,0);
+        end
+        function correctionKeepsFullGradientAngleWhenAttainable(t,method,basis)
+            [x,g,B,evals] = scenario(basis,true);
+            target = 0.1;
+            d = denoise(x,0,g,B,{evals},2,[],[],[],-inf(3,1), ...
+                struct('fixed_or_exact',method,'denoise_min_cos_angle',target),weights());
+            t.verifyLessThanOrEqual(norm(d-B*(B'*d)),1e-12);
+            t.verifyEqual(g'*d/(norm(g)*norm(d)),target,'AbsTol',1e-12);
+        end
+        function unattainableAngleUsesBestSubspaceAscent(t,method,basis)
+            [x,g,B,evals] = scenario(basis,true);
+            projected = B*(B'*g);
+            target = 0.99;
+            t.assertLessThan(norm(projected)/norm(g),target);
+            d = denoise(x,0,g,B,{evals},2,[],[],[],-inf(3,1), ...
+                struct('fixed_or_exact',method,'denoise_min_cos_angle',target),weights());
+            t.verifyEqual(d,projected/norm(projected),'AbsTol',1e-12);
+            t.verifyGreaterThan(g'*d,0);
+        end
+        function normalGradientReturnsNoDirection(t,method,basis)
+            [x,~,B,evals] = scenario(basis,false);
+            normal = null(B');g = normal(:,1);
+            d = denoise(x,0,g,B,{evals},2,[],[],[],-inf(3,1), ...
+                struct('fixed_or_exact',method),weights());
+            t.verifyEqual(d,zeros(size(x)),'AbsTol',1e-12);
+        end
+        function correctionStillRespectsLowerBounds(t,method,basis)
+            [x,g,B,evals] = scenario(basis,true);
+            xLbd = -0.02*ones(size(x));
+            d = denoise(x,0,g,B,{evals},2,[],[],[],xLbd, ...
+                struct('fixed_or_exact',method),weights());
+            t.verifyGreaterThan(norm(d),0);
+            t.verifyLessThanOrEqual(norm(d-B*(B'*d)),1e-12);
+            t.verifyGreaterThan(g'*d,0);
+            t.verifyGreaterThanOrEqual(x+d,xLbd);
         end
         function ascentCorrectionMustNotLeaveSubspace(t,method,basis,correction)
             [x,g,B,evals] = scenario(basis,true);
@@ -54,6 +89,9 @@ end
 function [x,g,B,evals] = scenario(basis,noisy)
     R=eye(3);
     if strcmp(basis,'xz'), R=R(:,[1 3 2]); end
+    if strcmp(basis,'tilted')
+        R=[1 0 -1;0 sqrt(2) 0;1 0 1]/sqrt(2);
+    end
     B=R(:,1:2); x=zeros(3,1);
     Z=[0 1 -1 0 0 0.5 -0.5; 0 0 0 1 -1 0.5 -0.5];
     % f(z)=.5*(z1^2+z2^2)+z1+z3, on z3=0.
