@@ -28,26 +28,23 @@ end
 function hashes = fileHashes(files)
 % Stream the file rather than loading large model/MEX files into memory.
 % Use native OS tools so MATLAB does not need an optional Java runtime.
-    if ispc
-        literals = cellfun(@(file) ['''' strrep(file, '''', '''''') ''''], files, ...
-            'UniformOutput', false);
-        script = ['$ProgressPreference=''SilentlyContinue''; Get-FileHash -LiteralPath @(' ...
-            strjoin(literals, ',') ') -Algorithm SHA256 | ForEach-Object { $_.Hash }'];
-        encoded = matlab.net.base64encode(unicode2native(script, 'UTF-16LE'));
-        command = ['powershell -NoProfile -NonInteractive -EncodedCommand ' encoded];
-    else
-        quoted = "'" + replace(string(files), "'", "'""'""'") + "'";
-        fileArguments = join(quoted, ' ');
-        if ismac
-            command = "shasum -a 256 " + fileArguments;
+    hashes = cell(size(files));
+    for k = 1:numel(files)
+        if ispc
+            [status, output] = system(['certutil -hashfile "' files{k} '" SHA256']);
         else
-            command = "sha256sum -- " + fileArguments;
+            quoted = "'" + replace(string(files{k}), "'", "'""'""'") + "'";
+            if ismac
+                command = "shasum -a 256 " + quoted;
+            else
+                command = "sha256sum -- " + quoted;
+            end
+            [status, output] = system(command);
         end
+        hash = regexp(strtrim(output), '(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])', 'match', 'once');
+        if status ~= 0 || isempty(hash)
+            error('kalmanrates:ResumeFingerprint', 'Could not fingerprint resume inputs.');
+        end
+        hashes{k} = lower(hash);
     end
-    [status, output] = system(command);
-    hashes = regexp(strtrim(output), '(?m)^[0-9a-fA-F]{64}(?=\s|$)', 'match');
-    if status ~= 0 || numel(hashes) ~= numel(files)
-        error('kalmanrates:ResumeFingerprint', 'Could not fingerprint resume inputs.');
-    end
-    hashes = cellfun(@lower, hashes, 'UniformOutput', false);
 end

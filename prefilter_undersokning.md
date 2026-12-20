@@ -20,8 +20,10 @@ oss ta fram v i båda stegen. Uppgift: "Sebbe kollar baspunkterna".
 Koden kommer från Alvas branch `pre-filtration-again` (commit `7e8d207`). Alva har sedan
 pushat `766ead2` (2026-12-09 19:54) där hon också sätter startpunkten före förfiltreringen
 (`prefilterStartPoint`/`dataStartPoint`), alltså samma rättning som här. Skillnader: hennes
-z̃ innehåller x^u och bruset sqrt(Σ^v/100), vår är bara g(x^s). Stäm av med Alva innan
-någon version går till main.
+z̃ innehåller x^u och bruset sqrt(Σ^v/100), vår är utan flaggan bara g(x^s). Det äldre
+beskrivna skalet sqrt(Σ^v/100) ger standardavvikelsen sqrt(Σ^v)/10. När den nya
+`prefilter_add_noise`-flaggan är true används i stället standardavvikelsen sqrt(Σ^v)/100
+(varians Σ^v/10000).
 
 1. `buildKalmanModel` bygger modellen som vanligt (PCA från `EUR100.mat`).
 2. `kalmanPrefilterPca` kör Kalmanfiltret på de riktiga priserna z_t och tar x_t^t
