@@ -1,4 +1,4 @@
-function result = kalmanPrefilterPca(K, times, optimizeIdx)
+function result = kalmanPrefilterPca(K, times, optimizeIdx, addNoise)
 %KALMANPREFILTERPCA Denoise observations and reconstruct filtered curves.
 %
 %   Kör Kalmanfiltret på de riktiga priserna z och bygger rena priser från
@@ -12,8 +12,14 @@ function result = kalmanPrefilterPca(K, times, optimizeIdx)
 %   modellens egna startvärden (Sigmav = 10, Sigmaw = Sigma0 = 1 för x^u,
 %   ax = 0) tar x^u upp en jämn kurvform på upp till ±60 bps, som annars
 %   hamnar som ett systematiskt fel i de förfiltrerade kurvorna.
+%   Om addNoise är true läggs slumpmässigt mätbrus till med standardavvikelsen
+%   sqrt(Sigmav)/100 (motsvarande varians Sigmav/10000).
+%   AddNoise är false som standard.
 %
 %   PCA is recalculated by runReducedIrCurvesInit using the reconstructed curves.
+if nargin < 4
+    addNoise = false;
+end
 if numel(times) ~= K.nt
     error('kalmanrates:InvalidPrefilterInput', ...
           'times must contain one date per observation in K.');
@@ -33,6 +39,10 @@ for t = 1:K.nt % Rena priser från kurvtillstånden, utan v_t och x^u.
     o = observationBasis(K, t);
     zDenoised{t} = taylorInstrPC(K.pl, K.atAll{t}, o, K.oIndAll{t}, ...
                                  K.tcAll{t}, xFirst(t, 1:K.ns)');
+    if addNoise
+        quoteStd = sqrt(full(K.Iz{t} * K.Sigmav(:))) / 100;
+        zDenoised{t} = zDenoised{t} + quoteStd .* randn(size(quoteStd));
+    end
 end
 
 K.z = zDenoised;

@@ -15,6 +15,7 @@ run(fullfile(fileparts(mfilename('fullpath')), '..', 'setupPaths.m'));
 config = readConfig(fullfile(fileparts(mfilename('fullpath')), 'kalmanOptimizeMain.config'));
 buildPeriods = experimentPeriods(config);
 preFiltration = isfield(config, 'pre_filtration') && config.pre_filtration;
+prefilterAddNoise = isfield(config, 'prefilter_add_noise') && config.prefilter_add_noise;
 if ~buildPeriods.hasInsample
   error('kalmanrates:InvalidPeriods', ...
         'Set insample_start and insample_end in kalmanOptimizeMain.config to build a model.');
@@ -40,8 +41,10 @@ fprintf('Saved %s: %d days, %s to %s, PCA on days before %s\n', modelPath, K.nt,
 % modellen med de filtrerade priserna som ..._prefiltered.mat.
 if preFiltration
   % Samma startpunkt som kalmanOptimizeMain med start_point data.
+  % Med prefilter_add_noise true används standardavvikelsen sqrt(Sigmav)/100;
+  % det motsvarar att dela mätbrusets varians med 10000.
   optimizeIdx = selectDays(KI.times, buildPeriods.insampleStart, buildPeriods.insampleEnd);
-  prefilterResult = kalmanPrefilterPca(K, KI.times, optimizeIdx);
+  prefilterResult = kalmanPrefilterPca(K, KI.times, optimizeIdx, prefilterAddNoise);
 
   curveData = load(dataPath('EUR100.mat'), ...
       'times', 'fH', 'piH', 'firstDates', 'lastDates');
