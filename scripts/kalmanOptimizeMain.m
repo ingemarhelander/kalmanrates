@@ -60,6 +60,11 @@ if ~isfield(config, 'plot_direction_comparison')
     config.plot_direction_comparison = 0;
 end
 periods = experimentPeriods(config); % In-sample, optimization and out-of-sample periods
+% model_file: optimize another model built for the same periods, e.g. the
+% pre-filtered one (buildKalmanModel with prefilter_params optimized).
+if isfield(config, 'model_file') && strlength(string(config.model_file)) > 0
+    periods.modelFile = char(string(config.model_file));
+end
 
 [K, varInd, xLbd, x, data, resume] = setup_problem(periods, config);
 lineSearchFcn = select_line_search(config, K); % Line search method and its options

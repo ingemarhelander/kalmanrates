@@ -1,4 +1,4 @@
-function result = kalmanPrefilterPca(K, times, optimizeIdx, addNoise)
+function result = kalmanPrefilterPca(K, times, optimizeIdx, addNoise, xOpt)
 %KALMANPREFILTERPCA Denoise observations and reconstruct filtered curves.
 %
 %   Kör Kalmanfiltret på de riktiga priserna z och bygger rena priser från
@@ -16,20 +16,41 @@ function result = kalmanPrefilterPca(K, times, optimizeIdx, addNoise)
 %   sqrt(Sigmav)/100 (motsvarande varians Sigmav/10000).
 %   AddNoise är false som standard.
 %
+%   Ges xOpt (hela parametervektorn, xOpt i kalmanOptimizeResult.mat) körs
+%   filtret med de optimerade parametrarna i stället för data_start_point.
+%
 %   PCA is recalculated by runReducedIrCurvesInit using the reconstructed curves.
-if nargin < 4
+if nargin < 4 || isempty(addNoise)
     addNoise = false;
+end
+if nargin < 5
+    xOpt = [];
 end
 if numel(times) ~= K.nt
     error('kalmanrates:InvalidPrefilterInput', ...
           'times must contain one date per observation in K.');
 end
 
-original = struct('z', {K.z}, 'EfInt', K.EfInt, 'Sigmav', K.Sigmav, ...
+original = struct('z', {K.z}, 'EfInt', K.EfInt, 'thetaF', K.thetaF, 'Sigmav', K.Sigmav, ...
                   'Sigmaw', K.Sigmaw, 'ax', K.ax, 'Sigma0', K.Sigma0);
 restoreModel = onCleanup(@() restoreModelState(K, original)); %#ok<NASGU>
-K = data_start_point(K, optimizeIdx);
-params = struct('Sigmav', K.Sigmav, 'Sigmaw', K.Sigmaw, 'ax', K.ax, 'Sigma0', K.Sigma0);
+if isempty(xOpt)
+    K = data_start_point(K, optimizeIdx);
+else
+    % Parametrarna måste höra till den här modellen: samma längd och samma
+    % PCA (Ef optimeras inte, så den ska vara oförändrad).
+    nEf = numel(K.Ef);
+    nParams = numel(K.thetaF) + numel(K.Sigmav) + numel(K.Sigmaw) + ...
+              numel(K.ax) + numel(K.Sigma0) + nEf;
+    if numel(xOpt) ~= nParams || ...
+            ~isequal(reshape(xOpt(end-nEf+1:end), size(K.Ef)), K.Ef)
+        error('kalmanrates:ModelAlignment', ...
+              'The optimized parameters do not belong to this model (size or PCA differs).');
+    end
+    K.storeParamVec(xOpt(:));
+end
+params = struct('thetaF', K.thetaF, 'Sigmav', K.Sigmav, 'Sigmaw', K.Sigmaw, ...
+                'ax', K.ax, 'Sigma0', K.Sigma0);
 
 [~, firstPass] = K.logLikelihoodEps();
 xFirst = cellToMatrix(firstPass.xUpdate, K.nx);
@@ -94,6 +115,7 @@ end
 function restoreModelState(K, original)
 K.z = original.z;
 K.EfInt = original.EfInt;
+K.thetaF = original.thetaF;
 K.Sigmav = original.Sigmav;
 K.Sigmaw = original.Sigmaw;
 K.ax = original.ax;
